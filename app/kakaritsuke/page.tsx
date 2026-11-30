@@ -5,7 +5,7 @@ import { CorporateLayout } from '@/components/corporate/CorporateLayout';
 
 export const metadata: Metadata = {
   title: 'かかりつけ開発室 | YukimiWorks',
-  description: '必要な期間だけ利用できる月額制の開発支援。新規サービスから既存システムの改修・保守まで支援します。',
+  description: '単発3万円（税別）からの開発・改修と、月額の開発支援。Excel集計の自動化や既存システムの改修をご相談いただけます。',
 };
 
 const examples = [
@@ -70,7 +70,7 @@ export default function KakaritsukePage() {
             <span>かかりつけ開発室</span>
           </h1>
           <p>会社に、いつでも相談できる開発室を。</p>
-          <p>システムの改修から新しいサービスの開発まで、継続的に支援する月額制サービスです。</p>
+          <p>小さな改修は1件から。新機能の開発や保守は月額で支援します。</p>
         </div>
         <div className="kakaritsuke-banner-media">
           <Image
@@ -88,7 +88,7 @@ export default function KakaritsukePage() {
       <section className="corporate-section corporate-section-soft">
         <div className="corporate-container kakaritsuke-content kakaritsuke-intro">
           <div className="corporate-section-heading"><h2>かかりつけ開発室とは？</h2></div>
-          <p>必要な期間だけ利用できる、サブスク型の開発支援サービスです。<br />新規サービスの立ち上げから既存システムの改修・保守まで、<br />企画、設計、実装、運用を一貫して支援します。</p>
+          <p>単発の開発・改修から、月額での継続支援まで。<br />業務ツールの開発、既存システムの改修、新規サービスの立ち上げを支援します。</p>
         </div>
       </section>
 
@@ -119,6 +119,22 @@ export default function KakaritsukePage() {
       <section id="plans" className="corporate-section corporate-section-soft">
         <div className="corporate-container kakaritsuke-content">
           <div className="corporate-section-heading"><h2>料金プラン</h2></div>
+          <section aria-labelledby="spot-plan-title">
+            <div className="corporate-plan-grid" style={{ gridTemplateColumns: 'minmax(0, 1fr)', marginBottom: 40 }}>
+              <article>
+                <h3 id="spot-plan-title">単発の開発・改修</h3>
+                <p className="corporate-plan-price"><strong>3万円〜</strong><span>／件（税別）</span></p>
+                <p>月額契約なしで、作業を1件からご依頼いただけます。</p>
+                <ul>
+                  <li>Excel・CSVの転記や集計など、定型作業を1つ自動化</li>
+                  <li>既存Webサイトの一部を改修（例：スマートフォンでの表示崩れ）</li>
+                  <li>作業範囲・料金・納期を着手前にご案内</li>
+                </ul>
+                <Link href="/contact/development" className="corporate-button" style={{ width: 'fit-content', maxWidth: '100%' }}>単発の開発・改修を相談する</Link>
+              </article>
+            </div>
+          </section>
+          <div className="corporate-section-heading"><h2>月額の開発支援</h2></div>
           <div className="corporate-plan-grid">
             {plans.map((plan) => (
               <article key={plan.name} className={plan.featured ? 'featured' : undefined}>

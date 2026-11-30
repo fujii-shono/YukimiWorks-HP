@@ -113,6 +113,11 @@ export const metadata: Metadata = {
     description: siteConfig.description,
     images: ['/brand/yukimi-works-og.webp'],
   },
+  alternates: {
+    types: {
+      'text/markdown': '/llms.txt',
+    },
+  },
 };
 
 export default function RootLayout({
@@ -120,10 +125,31 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const organizationJsonLd = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    '@id': `${siteConfig.siteUrl}/#organization`,
+    name: siteConfig.siteName,
+    url: siteConfig.siteUrl,
+    logo: `${siteConfig.siteUrl}/brand/yukimi-works.svg`,
+    description: siteConfig.description,
+  }).replaceAll('<', '\\u003c');
+  const webSiteJsonLd = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    '@id': `${siteConfig.siteUrl}/#website`,
+    name: siteConfig.siteName,
+    url: siteConfig.siteUrl,
+    inLanguage: 'ja-JP',
+    publisher: { '@id': `${siteConfig.siteUrl}/#organization` },
+  }).replaceAll('<', '\\u003c');
+
   return (
     <html lang="ja" data-theme="day" data-event="none" suppressHydrationWarning>
       <body className={`${dotGothic.className} ${dotGothic.variable}`} suppressHydrationWarning>
         <script dangerouslySetInnerHTML={{ __html: themeBootstrapScript }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: organizationJsonLd }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: webSiteJsonLd }} />
         <FirebaseAuthProvider>
           {children}
           <AccountControls />

@@ -1,4 +1,10 @@
 import type { Timestamp } from 'firebase/firestore';
+import type { PublicationStatus } from '@/lib/content/publication';
+
+export type FirebasePublicationFields = {
+  publicationStatus: PublicationStatus;
+  draftToken?: string | null;
+};
 
 export type UserPlan = 'none' | 'blue' | 'night';
 export type UserTicket = 'blue' | 'night';
@@ -74,7 +80,7 @@ export type FirebaseContentBodySegment =
   | { type: 'link'; label: string; href: string }
   | { type: 'media'; media: FirebaseContentMedia };
 
-export type FirebasePortfolioItem = {
+export type FirebasePortfolioItem = FirebasePublicationFields & {
   id: string;
   title: string;
   description: string;
@@ -90,7 +96,7 @@ export type FirebasePortfolioItem = {
   updatedAt?: Timestamp;
 };
 
-export type FirebaseWork = {
+export type FirebaseWork = FirebasePublicationFields & {
   id: string;
   title: string;
   body: string;
@@ -108,7 +114,7 @@ export type FirebaseWork = {
   updatedAt?: Timestamp;
 };
 
-export type FirebaseGoodsItem = {
+export type FirebaseGoodsItem = FirebasePublicationFields & {
   id: string;
   title: string;
   body: string;
@@ -135,7 +141,7 @@ export type FirebaseSiteLink = {
   updatedAt?: Timestamp;
 };
 
-export type FirebaseDiaryEntry = {
+export type FirebaseDiaryEntry = FirebasePublicationFields & {
   id: string;
   title: string;
   body: string;
@@ -150,7 +156,7 @@ export type FirebaseDiaryEntry = {
   updatedAt?: Timestamp;
 };
 
-export type FirebaseNews = {
+export type FirebaseNews = FirebasePublicationFields & {
   id: string;
   title: string;
   body: string;

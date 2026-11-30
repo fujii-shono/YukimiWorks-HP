@@ -50,9 +50,21 @@ export default async function TechNoteDetailPage({ params }: { params: Promise<{
     '@type': 'TechArticle',
     headline: note.title,
     description,
+    url: `${siteConfig.siteUrl}/tech-notes/${note.id}`,
+    mainEntityOfPage: `${siteConfig.siteUrl}/tech-notes/${note.id}`,
     datePublished: note.publishedAt,
+    inLanguage: 'ja-JP',
+    isAccessibleForFree: true,
     ...(note.thumbnail ? { image: note.thumbnail } : {}),
-    publisher: { '@type': 'Organization', name: 'YukimiWorks', url: siteConfig.siteUrl },
+    author: { '@type': 'Organization', name: 'YukimiWorks', url: siteConfig.siteUrl },
+    publisher: {
+      '@type': 'Organization',
+      name: 'YukimiWorks',
+      url: siteConfig.siteUrl,
+      logo: { '@type': 'ImageObject', url: `${siteConfig.siteUrl}/brand/yukimi-works.svg` },
+    },
+    copyrightHolder: { '@type': 'Organization', name: 'YukimiWorks' },
+    copyrightYear: new Date(note.publishedAt).getFullYear(),
   };
   const serializedJsonLd = JSON.stringify(jsonLd).replaceAll('<', '\\u003c');
 

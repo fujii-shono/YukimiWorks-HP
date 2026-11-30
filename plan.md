@@ -1,3 +1,90 @@
+# 作品・グッズ・ニュース・技術ノートの下書きリンク公開
+
+## 対応する仕様
+
+- 対象コンテンツを通常公開または下書きリンク公開で保存できるようにする
+- 下書きは通常の公開導線に出さず、ランダムURLを知る人だけが閲覧できるようにする
+- 通常公開に戻したときは過去の下書きURLを無効化する
+
+## 実装方針
+
+- Firestore文書に`publicationStatus`と`draftToken`を追加し、既存文書は通常公開とみなす
+- 公開取得関数で下書きを必ず除外し、トークン検索専用のサーバー関数だけが下書き本文を返す
+- `/draft/[token]`は種類に合わせた既存デザインで表示し、検索対象外とする
+- トークンは`crypto.randomUUID()`をハイフンなしにした32文字の16進数で生成する
+- Firestore Rulesで公開状態とトークン形式を検証し、保存操作は従来どおり管理者に限定する
+
+## 変更予定のファイルと理由
+
+- `lib/firebase/types.ts`, `lib/firebase/content.ts`, `lib/firebase/content.server.ts`: 公開状態の保存、読み込み、公開対象からの除外、トークン取得を実装するため
+- `components/admin/AdminContentManager.tsx`: 公開方法の選択、下書き表示、共有URL導線を追加するため
+- `app/draft/[token]/page.tsx`, `next.config.mjs`: 共有プレビューと検索拒否ヘッダーを追加するため
+- `firestore.rules`: 新しい保存項目とトークン形式を許可するため
+
+## 影響範囲
+
+- 管理画面の作品、グッズ、ニュース、技術ノート管理
+- 企業トップ、サークルトップ、一覧、新着、サイトマップ、AI索引の取得条件
+- Firestoreの`works`、`goods`、`news`、`techNotes`
+
+## 検証方法
+
+- `npm run lint`
+- `npx tsc --noEmit --incremental false`
+- `npm run build`
+- 公開取得から下書きが除外され、トークン取得が下書きだけを返すことをコードとRulesで確認する
+
+## 懸念点・制約
+
+- ランダムURLを知る人はログインなしで閲覧できるため、URLの転送を防ぐ機密保護にはならない
+- Storageの通常コンテンツは既存仕様どおり公開URLを使うため、メディアURL単体を知っている場合の取得までは防止しない
+
+---
+
+# サイトマップ・AI検索・コンテンツ利用制御
+
+## 対応する仕様
+
+- 公開ページと公開済みコンテンツを人間用と検索エンジン用のサイトマップから発見できるようにする
+- AIがYukimiWorksと技術ノートの正式情報、要約、canonical URLを識別できるようにする
+- AI検索による発見と引用は妨げず、モデル学習目的の自動取得は対応するクローラに対して拒否を示す
+- 公開コンテンツの無断転載・一括取得・AI学習利用に関する方針と問い合わせ導線を表示する
+
+## 実装方針
+
+- Next.js Metadata Routeで`/sitemap.xml`と`/robots.txt`を生成し、Firestoreの公開済み記事も含める
+- `/sitemap`に企業サイト、サークルサイト、公開済みの技術ノート・ニュース・作品・グッズを分類表示する
+- `/llms.txt`は会社情報、主要ページ、技術ノートのタイトル・要約・正式URLに限定し、本文の一括配布は行わない
+- `robots.txt`で検索用クローラは公開領域へアクセスできるようにし、GPTBot、ClaudeBot、Google-Extended、CCBotには学習目的の全体取得を許可しない
+- コンテンツ利用方針ページを追加し、強制的な保護には認証・認可後のサーバー配信が必要であることを明示する
+
+## 変更予定のファイルと理由
+
+- `SPEC.md`, `plan.md`: 発見性、AI利用、公開と保護の境界を正式仕様として記録するため
+- `app/sitemap.ts`, `app/robots.ts`, `app/llms.txt/route.ts`: XMLサイトマップ、クローラ制御、AI用索引を提供するため
+- `app/sitemap/page.tsx`, `app/content-policy/page.tsx`, `app/globals.css`: 人間用サイトマップと利用方針を企業デザインで表示するため
+- `app/layout.tsx`, `components/corporate/CorporateLayout.tsx`, `components/layout/Footer.tsx`: AI用索引の発見、サイトマップと利用方針への共通導線を追加するため
+
+## 影響範囲
+
+- 公開ページのSEO、AI検索、フッター導線
+- Firestoreから公開済みデータを読み込むサイトマップとAI用索引
+- R18、管理画面、API、予約公開前、`noIndex`指定コンテンツは検索対象に含めない
+
+## 検証方法
+
+- `npm run lint`
+- `npx tsc --noEmit --incremental false`
+- `npm run build`
+- 生成されるルートとクローラルールをコード上で確認する
+
+## 懸念点・制約
+
+- `robots.txt`と利用方針は対応クローラへの意思表示であり、悪意ある取得を技術的に完全防止はできない
+- 本文を強制的に保護する場合は、記事ごとの公開・有料区分と販売条件を別仕様として確定し、認証・購入確認後にサーバーから本文を返す必要がある
+
+---
+
 # 裏ページ・成人確認・非公開素材対応
 
 ## 追加対応: 管理画面の認証確定待ち

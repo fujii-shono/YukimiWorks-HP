@@ -161,6 +161,7 @@ function createWorkNews(items: typeof works): News[] {
     href: `/works/${work.id}`,
     source: 'work',
     publishedAt: work.publishedAt,
+    noIndex: work.noIndex,
   }));
 }
 

@@ -73,6 +73,8 @@ export function CorporateLayout({ children }: { children: React.ReactNode }) {
             <Link href="/about">会社情報</Link>
             <Link href="/contact">お問い合わせ</Link>
             <Link href="/circle">サークル活動</Link>
+            <Link href="/sitemap">サイトマップ</Link>
+            <Link href="/content-policy">コンテンツ利用方針</Link>
           </nav>
         </div>
         <div className="corporate-container corporate-footer-bottom">

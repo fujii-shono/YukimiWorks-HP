@@ -23,6 +23,7 @@ import { isSafeLinkHref } from '@/lib/format';
 import { cropImageToThumbnail } from '@/lib/image/crop';
 import { BACK_ALLEY_ID_PATTERN, deleteBackAlleyPortfolio, saveBackAlleyPortfolio, subscribeToBackAlleyPortfolio, syncBackAlleyR18Index } from '@/lib/firebase/backAlley';
 import { getNextNumericUrlId } from '@/lib/content/urlId';
+import { createDraftToken, type PublicationStatus } from '@/lib/content/publication';
 
 const labels: Record<ContentKind, string> = { portfolio: 'ポートフォリオ', works: '作品', goods: 'グッズ', diary: '日記', news: 'ニュース', techNotes: '技術ノート' };
 const CONTENT_URL_ID_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$/;
@@ -45,7 +46,7 @@ function fromTokyoInput(value: string) {
 }
 
 function emptyForm() {
-  return { urlId: '', title: '', description: '', body: '', category: '', tags: '', publishedAt: toTokyoInput(new Date()), featured: false, seoTitle: '', seoDescription: '', noIndex: false };
+  return { urlId: '', title: '', description: '', body: '', category: '', tags: '', publishedAt: toTokyoInput(new Date()), featured: false, seoTitle: '', seoDescription: '', noIndex: false, publicationStatus: 'published' as PublicationStatus, draftToken: '' };
 }
 
 type FormState = ReturnType<typeof emptyForm>;
@@ -83,6 +84,14 @@ function getDiaryListExcerpt(record: FirebaseDiaryEntry, maxLength = 100) {
     .replace(/\s+/g, ' ')
     .trim();
   return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text;
+}
+
+function getPublicContentHref(kind: ContentKind, id: string) {
+  if (kind === 'works') return `/works/${id}`;
+  if (kind === 'goods') return `/goods/${id}`;
+  if (kind === 'news') return `/news/${id}`;
+  if (kind === 'techNotes') return `/tech-notes/${id}`;
+  return null;
 }
 
 export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKind, never>; onBack: () => void }) {
@@ -124,6 +133,7 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
   const requiresPrimary = kind === 'portfolio' || backAlley;
   const supportsCustomUrlId = kind === 'portfolio' || kind === 'works' || kind === 'goods' || kind === 'techNotes';
   const supportsRichBody = kind === 'works' || kind === 'goods' || kind === 'diary' || kind === 'news' || kind === 'techNotes';
+  const supportsDraftLink = kind === 'works' || kind === 'goods' || kind === 'news' || kind === 'techNotes';
   const categoryOptions = kind === 'diary' ? categories.diary : [];
   const now = Date.now();
 
@@ -163,6 +173,8 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
       seoTitle: item.seoTitle ?? '',
       seoDescription: item.seoDescription ?? '',
       noIndex: item.noIndex,
+      publicationStatus: item.publicationStatus,
+      draftToken: item.draftToken ?? '',
     };
     if (kind === 'portfolio') {
       const record = item as FirebasePortfolioItem;
@@ -468,7 +480,9 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
       }
       const resolvedMedia = resolvedBodySegments.flatMap((segment) => segment.type === 'media' ? [segment.media] : []);
       const fallbackBody = resolvedBodySegments.flatMap((segment) => segment.type === 'text' ? [segment.value] : []).join('\n\n');
-      const common = { title: form.title, publishedAt: fromTokyoInput(form.publishedAt), seoTitle: form.seoTitle.trim() || null, seoDescription: form.seoDescription.trim() || null, noIndex: form.noIndex };
+      const draftToken = supportsDraftLink && form.publicationStatus === 'draft' ? (form.draftToken || createDraftToken()) : null;
+      const publication = supportsDraftLink ? { publicationStatus: form.publicationStatus, draftToken } : {};
+      const common = { title: form.title, publishedAt: fromTokyoInput(form.publishedAt), seoTitle: form.seoTitle.trim() || null, seoDescription: form.seoDescription.trim() || null, noIndex: form.noIndex, ...publication };
       let value: Record<string, unknown> & { title: string; publishedAt: Date };
       if (kind === 'portfolio') value = { ...common, description: form.description.trim(), tags: form.tags.split(',').map((tag) => tag.trim()).filter(Boolean), media: resolvedPrimary, thumbnail: resolvedPrimary?.type === 'video' ? resolvedPortfolioThumbnail : null, featured: form.featured };
       else if (kind === 'works') value = { ...common, body: fallbackBody, bodySegments: resolvedBodySegments, tags: form.tags.split(',').map((tag) => tag.trim()).filter(Boolean), thumbnail: resolvedPrimary ?? null, media: resolvedMedia, url: null, featured: form.featured };
@@ -480,7 +494,7 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
       const replacedPortfolioThumbnail = newPortfolioThumbnail && portfolioThumbnail ? [portfolioThumbnail] : [];
       const unusedPortfolioThumbnail = kind === 'portfolio' && resolvedPrimary?.type === 'image' && portfolioThumbnail ? [portfolioThumbnail] : [];
       await deleteContentMedia([...removedMedia, ...replacedPrimary, ...replacedPortfolioThumbnail, ...unusedPortfolioThumbnail]);
-      setNotice(`${labels[kind]}を保存しました。${supportsCustomUrlId && !requestedUrlId ? ` URL IDは「${recordId}」です。` : ''}`);
+      setNotice(`${labels[kind]}を${form.publicationStatus === 'draft' && supportsDraftLink ? '下書きリンク公開で' : ''}保存しました。${supportsCustomUrlId && !requestedUrlId ? ` URL IDは「${recordId}」です。` : ''}`);
       reset();
       setMode('list');
     } catch (cause) {
@@ -529,14 +543,17 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
         {!items.length && !(kind === 'works' && backAlleyItems.length) ? <p>Firebaseに登録されたデータはありません。コード内の既存データはここには表示されません。</p> : null}
         {items.map((item) => {
           const diaryExcerpt = kind === 'diary' ? getDiaryListExcerpt(item as FirebaseDiaryEntry) : '';
+          const isDraft = supportsDraftLink && item.publicationStatus === 'draft';
+          const publicHref = getPublicContentHref(kind, item.id);
           return (
             <article key={item.id}>
               <time>{item.publishedAt.toDate().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}</time>
-              {item.publishedAt.toMillis() > now ? <span className="admin-message-x-status">公開予約</span> : null}
+              {isDraft ? <span className="admin-message-x-status">下書きリンク公開</span> : item.publishedAt.toMillis() > now ? <span className="admin-message-x-status">公開予約</span> : null}
               <p>{item.title}</p>
               {diaryExcerpt ? <p className="admin-content-list-summary">{diaryExcerpt}</p> : null}
               <div>
-                {kind === 'techNotes' && item.publishedAt.toMillis() <= now ? <Link href={`/tech-notes/${item.id}`} className="admin-content-public-link">公開ページ</Link> : null}
+                {isDraft && item.draftToken ? <Link href={`/draft/${item.draftToken}`} target="_blank" rel="noopener noreferrer" className="admin-content-public-link">下書きURLを開く</Link> : null}
+                {!isDraft && publicHref && item.publishedAt.toMillis() <= now ? <Link href={publicHref} className="admin-content-public-link">公開ページ</Link> : null}
                 <button type="button" onClick={() => openEdit(item)} disabled={busy}>編集</button>
                 <button type="button" onClick={() => void remove(item)} disabled={busy}>削除</button>
               </div>
@@ -562,6 +579,7 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
       <form className="admin-message-form admin-content-form" onSubmit={submit}>
         {supportsCustomUrlId ? <><label htmlFor="content-url-id">URL ID（/{kind === 'works' ? 'works' : kind === 'goods' ? 'goods' : kind === 'techNotes' ? 'tech-notes' : 'portfolio'}/ の後ろ、任意）</label><input id="content-url-id" value={form.urlId} maxLength={80} disabled={Boolean(editingBackAlley)} autoCapitalize="none" spellCheck={false} onChange={(event) => update('urlId', event.target.value)} placeholder="空欄の場合は番号を自動付与" /><p className="admin-content-thumbnail-note">未入力で保存すると、未使用の番号を自動で付与します。手入力では半角小文字の英数字とハイフンを使用できます。変更すると以前のURLは使えなくなります。</p></> : null}
         <label htmlFor="content-title">タイトル</label><input id="content-title" value={form.title} maxLength={120} required onChange={(event) => update('title', event.target.value)} />
+        {supportsDraftLink && !backAlley ? <><label htmlFor="content-publication-status">公開方法</label><select id="content-publication-status" value={form.publicationStatus} onChange={(event) => update('publicationStatus', event.target.value as PublicationStatus)}><option value="published">通常公開</option><option value="draft">下書きリンク公開</option></select>{form.publicationStatus === 'draft' ? <p className="admin-content-thumbnail-note">サイト内の一覧や新着には表示されず、ランダムURLを知る人だけが閲覧できます。通常公開に切り替えるとこのURLは無効になります。</p> : null}{form.publicationStatus === 'draft' && form.draftToken ? <p><Link href={`/draft/${form.draftToken}`} target="_blank" rel="noopener noreferrer" className="admin-content-public-link">現在の下書きURLを開く</Link></p> : null}</> : null}
         {kind === 'portfolio' || backAlley ? <><label htmlFor="content-description">説明</label><textarea id="content-description" value={form.description} rows={4} required onChange={(event) => update('description', event.target.value)} /></> : null}
         {supportsRichBody && !backAlley ? (
           <fieldset className="admin-body-editor">

@@ -19,6 +19,7 @@ import {
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { getFirebaseServices } from '@/lib/firebase/client';
 import { isSafeLinkHref } from '@/lib/format';
+import { isDraftPublication, isValidDraftToken } from '@/lib/content/publication';
 import type {
   FirebaseContentMedia,
   FirebaseContentBodySegment,
@@ -87,6 +88,8 @@ function common(snapshot: QueryDocumentSnapshot<DocumentData>) {
     seoTitle: optionalString(data, 'seoTitle'),
     seoDescription: optionalString(data, 'seoDescription'),
     noIndex: data.noIndex === true,
+    publicationStatus: isDraftPublication(data.publicationStatus) ? 'draft' as const : 'published' as const,
+    draftToken: isValidDraftToken(data.draftToken) ? data.draftToken : null,
     createdAt: data.createdAt instanceof Timestamp ? data.createdAt : undefined,
     updatedAt: data.updatedAt instanceof Timestamp ? data.updatedAt : undefined,
   };

@@ -146,6 +146,20 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function validDraftPublication(data) {
+      return (
+          !('publicationStatus' in data)
+          && !('draftToken' in data)
+        ) || (
+          data.publicationStatus == 'published'
+          && (!('draftToken' in data) || data.draftToken == null)
+        ) || (
+          data.publicationStatus == 'draft'
+          && data.draftToken is string
+          && data.draftToken.matches('[a-f0-9]{32}')
+        );
+    }
+
     function validMessage(data) {
       return data.keys().hasOnly([
           'body', 'authorName', 'images', 'publishedAt', 'createdAt', 'updatedAt'
@@ -291,8 +305,9 @@ service cloud.firestore {
     match /works/{itemId} {
       allow read: if isAdmin();
       allow create, update: if isAdmin()
-        && request.resource.data.keys().hasOnly(['title', 'body', 'bodySegments', 'tags', 'thumbnail', 'media', 'publishedAt', 'url', 'featured', 'seoTitle', 'seoDescription', 'noIndex', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['title', 'body', 'bodySegments', 'tags', 'thumbnail', 'media', 'publishedAt', 'url', 'featured', 'seoTitle', 'seoDescription', 'noIndex', 'publicationStatus', 'draftToken', 'createdAt', 'updatedAt'])
         && validContentCommon(request.resource.data)
+        && validDraftPublication(request.resource.data)
         && request.resource.data.body is string
         && request.resource.data.body.size() <= 50000
         && request.resource.data.bodySegments is list
@@ -309,8 +324,9 @@ service cloud.firestore {
     match /goods/{itemId} {
       allow read: if isAdmin();
       allow create, update: if isAdmin()
-        && request.resource.data.keys().hasOnly(['title', 'body', 'bodySegments', 'description', 'thumbnail', 'image', 'media', 'publishedAt', 'seoTitle', 'seoDescription', 'noIndex', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['title', 'body', 'bodySegments', 'description', 'thumbnail', 'image', 'media', 'publishedAt', 'seoTitle', 'seoDescription', 'noIndex', 'publicationStatus', 'draftToken', 'createdAt', 'updatedAt'])
         && validContentCommon(request.resource.data)
+        && validDraftPublication(request.resource.data)
         && request.resource.data.body is string
         && request.resource.data.body.size() <= 50000
         && request.resource.data.bodySegments is list
@@ -364,8 +380,9 @@ service cloud.firestore {
     match /news/{itemId} {
       allow read: if isAdmin();
       allow create, update: if isAdmin()
-        && request.resource.data.keys().hasOnly(['title', 'body', 'bodySegments', 'thumbnail', 'media', 'publishedAt', 'featured', 'seoTitle', 'seoDescription', 'noIndex', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['title', 'body', 'bodySegments', 'thumbnail', 'media', 'publishedAt', 'featured', 'seoTitle', 'seoDescription', 'noIndex', 'publicationStatus', 'draftToken', 'createdAt', 'updatedAt'])
         && validContentCommon(request.resource.data)
+        && validDraftPublication(request.resource.data)
         && request.resource.data.body is string
         && request.resource.data.body.size() <= 100000
         && request.resource.data.bodySegments is list
@@ -379,8 +396,9 @@ service cloud.firestore {
     match /techNotes/{itemId} {
       allow read: if isAdmin();
       allow create, update: if isAdmin()
-        && request.resource.data.keys().hasOnly(['title', 'body', 'bodySegments', 'thumbnail', 'media', 'publishedAt', 'featured', 'seoTitle', 'seoDescription', 'noIndex', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['title', 'body', 'bodySegments', 'thumbnail', 'media', 'publishedAt', 'featured', 'seoTitle', 'seoDescription', 'noIndex', 'publicationStatus', 'draftToken', 'createdAt', 'updatedAt'])
         && validContentCommon(request.resource.data)
+        && validDraftPublication(request.resource.data)
         && request.resource.data.body is string
         && request.resource.data.body.size() <= 100000
         && request.resource.data.bodySegments is list

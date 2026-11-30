@@ -6,6 +6,10 @@ import { getAllTechNotes } from '@/lib/firebase/content.server';
 export const metadata: Metadata = {
   title: '技術ノート | YukimiWorks',
   description: 'YukimiWorksの開発で得た知見や技術的な取り組みを紹介します。',
+  alternates: {
+    canonical: '/tech-notes',
+    types: { 'application/json': '/tech-notes/index.json' },
+  },
 };
 
 export const dynamic = 'force-dynamic';

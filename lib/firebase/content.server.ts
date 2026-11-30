@@ -5,6 +5,7 @@ import { diaryEntries, getDiaryId, getDiaryPublishedTime, isDiaryPublished, type
 import { buildNewsItems, manualNews, type News, type NewsBodySegment } from '@/data/news';
 import { portfolioItems, type PortfolioItem } from '@/data/portfolio';
 import { works, type Work, type WorkBodySegment } from '@/data/works';
+import type { TechNote } from '@/data/techNotes';
 import { getFirebaseAdminServices } from '@/lib/firebase/admin';
 import { isSafeLinkHref } from '@/lib/format';
 
@@ -223,4 +224,32 @@ export async function getAllManualNews(): Promise<News[]> {
 export async function getAllNewsItems() {
   const [manualItems, workItems] = await Promise.all([getAllManualNews(), getAllWorks()]);
   return buildNewsItems(manualItems, workItems);
+}
+
+export async function getAllTechNotes(): Promise<TechNote[]> {
+  const documents = await getDocuments('techNotes');
+  const now = Date.now();
+  return documents.flatMap((document): TechNote[] => {
+    const data = document.data();
+    const publishedAt = timestampDate(data.publishedAt);
+    if (!publishedAt || publishedAt.getTime() > now || typeof data.title !== 'string' || typeof data.body !== 'string') return [];
+    const storedSegments = Array.isArray(data.bodySegments) ? data.bodySegments.filter(isBodySegment).slice(0, 50) : [];
+    const mediaSegments = Array.isArray(data.media)
+      ? data.media.filter(isMedia).map((item) => ({ type: 'media' as const, src: item.url, mediaType: item.type, alt: item.alt || undefined }))
+      : [];
+    const body = storedSegments.length
+      ? storedSegments.map(toPublicBodySegment)
+      : mediaSegments.length ? [{ type: 'text' as const, value: data.body }, ...mediaSegments] : data.body;
+    const thumbnail = isMedia(data.thumbnail) && data.thumbnail.type === 'image' ? data.thumbnail.url : undefined;
+    return [{
+      id: document.id,
+      title: data.title,
+      body,
+      thumbnail,
+      publishedAt: publishedAt.toISOString(),
+      seoTitle: optionalString(data.seoTitle),
+      seoDescription: optionalString(data.seoDescription),
+      noIndex: data.noIndex === true,
+    }];
+  });
 }

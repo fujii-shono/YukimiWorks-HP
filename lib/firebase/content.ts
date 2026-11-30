@@ -26,16 +26,18 @@ import type {
   FirebaseGoodsItem,
   FirebaseNews,
   FirebasePortfolioItem,
+  FirebaseTechNote,
   FirebaseWork,
 } from '@/lib/firebase/types';
 
-export type ContentKind = 'portfolio' | 'works' | 'goods' | 'diary' | 'news';
+export type ContentKind = 'portfolio' | 'works' | 'goods' | 'diary' | 'news' | 'techNotes';
 export type FirebaseContentByKind = {
   portfolio: FirebasePortfolioItem;
   works: FirebaseWork;
   goods: FirebaseGoodsItem;
   diary: FirebaseDiaryEntry;
   news: FirebaseNews;
+  techNotes: FirebaseTechNote;
 };
 
 export const contentCollectionNames: Record<ContentKind, string> = {
@@ -44,6 +46,7 @@ export const contentCollectionNames: Record<ContentKind, string> = {
   goods: 'goods',
   diary: 'diaryEntries',
   news: 'news',
+  techNotes: 'techNotes',
 };
 
 export const MAX_CONTENT_MEDIA = 8;
@@ -186,6 +189,7 @@ export async function saveFirebaseContent(kind: ContentKind, id: string | undefi
       if (!previousSnapshot.exists()) throw new Error('URL IDの変更元データが見つかりません。画面を再読み込みして、もう一度お試しください。');
       if (targetSnapshot.exists()) throw new Error(`URL ID「${recordRef.id}」はすでに登録されています。別のIDを入力してください。`);
       const migratedValue: Record<string, unknown> = { ...previousSnapshot.data(), ...storedValue };
+      delete migratedValue.showToc;
       if (kind === 'news') delete migratedValue.summary;
       if (kind === 'works') delete migratedValue.description;
       if (kind === 'news' || kind === 'works') delete migratedValue.category;
@@ -194,7 +198,7 @@ export async function saveFirebaseContent(kind: ContentKind, id: string | undefi
       transaction.delete(previousRef);
     });
   } else {
-    await setDoc(recordRef, { ...storedValue, ...(kind === 'news' ? { summary: deleteField(), category: deleteField() } : {}), ...(kind === 'works' ? { description: deleteField(), category: deleteField() } : {}), ...(kind === 'portfolio' ? { image: deleteField() } : {}) }, { merge: true });
+    await setDoc(recordRef, { ...storedValue, ...(kind === 'portfolio' ? { image: deleteField() } : { showToc: deleteField() }), ...(kind === 'news' ? { summary: deleteField(), category: deleteField() } : {}), ...(kind === 'works' ? { description: deleteField(), category: deleteField() } : {}) }, { merge: true });
   }
   return recordRef.id;
 }
@@ -223,7 +227,7 @@ export function getContentMedia(kind: ContentKind, item: FirebaseContentByKind[C
     return [...(goods.thumbnail ? [goods.thumbnail] : []), ...goods.media, ...bodyMedia]
       .filter((media, index, all) => all.findIndex((candidate) => candidate.path === media.path) === index);
   }
-  const rich = item as FirebaseWork | FirebaseNews;
+  const rich = item as FirebaseWork | FirebaseNews | FirebaseTechNote;
   const bodyMedia = rich.bodySegments.flatMap((segment) => segment.type === 'media' ? [segment.media] : []);
   return [...(rich.thumbnail ? [rich.thumbnail] : []), ...rich.media, ...bodyMedia].filter((media, index, all) => all.findIndex((candidate) => candidate.path === media.path) === index);
 }

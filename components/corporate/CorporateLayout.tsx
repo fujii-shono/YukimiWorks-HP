@@ -4,6 +4,7 @@ import Link from 'next/link';
 const navigation = [
   { href: '/#business', label: '事業内容' },
   { href: '/products', label: '自社プロダクト' },
+  { href: '/tech-notes', label: '技術ノート' },
   { href: '/kakaritsuke', label: 'かかりつけ開発室' },
   { href: '/about', label: '会社情報' },
 ] as const;
@@ -67,6 +68,7 @@ export function CorporateLayout({ children }: { children: React.ReactNode }) {
           </div>
           <nav aria-label="フッターメニュー">
             <Link href="/products">自社プロダクト</Link>
+            <Link href="/tech-notes">技術ノート</Link>
             <Link href="/kakaritsuke">かかりつけ開発室</Link>
             <Link href="/about">会社情報</Link>
             <Link href="/contact">お問い合わせ</Link>

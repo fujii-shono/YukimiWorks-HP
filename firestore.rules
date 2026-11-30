@@ -376,6 +376,21 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    match /techNotes/{itemId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['title', 'body', 'bodySegments', 'thumbnail', 'media', 'publishedAt', 'featured', 'seoTitle', 'seoDescription', 'noIndex', 'createdAt', 'updatedAt'])
+        && validContentCommon(request.resource.data)
+        && request.resource.data.body is string
+        && request.resource.data.body.size() <= 100000
+        && request.resource.data.bodySegments is list
+        && request.resource.data.bodySegments.size() <= 50
+        && (request.resource.data.thumbnail == null || validContentMedia(request.resource.data.thumbnail))
+        && validContentMediaList(request.resource.data.media)
+        && request.resource.data.featured is bool;
+      allow delete: if isAdmin();
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

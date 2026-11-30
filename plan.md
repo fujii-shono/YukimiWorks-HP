@@ -1,5 +1,67 @@
 # 裏ページ・成人確認・非公開素材対応
 
+## 追加対応: 管理画面の認証確定待ち
+
+- Firebase Authの確定状態とFirestoreプロフィールの確定状態を個別に管理する
+- 認証通信のタイムアウトやプロフィール取得前の過渡状態では管理画面からリダイレクトしない
+- 認証ユーザーなし、または確定したプロフィールが管理者以外の場合だけトップへ戻す
+- 主な変更対象は`components/auth/FirebaseAuthProvider.tsx`、`components/admin/AdminMessageManager.tsx`、`SPEC.md`、`plan.md`
+- 検証はlint、型チェック、production buildとする
+
+## 追加対応: 共通本文エディター
+
+- 作品、グッズ、ニュース、技術ノートの本文編集に共通の追従ツールバーを追加する
+- 本文は安全な記法で見出し、リスト、区切り、太字、斜体、配置を保存し、`RichBody`がReact要素として描画する
+- リンクと画像・動画は既存の安全性検証とStorage保存を再利用する
+- 主な変更対象は`components/admin/AdminContentManager.tsx`、`components/ui/RichBody.tsx`、`app/globals.css`、`SPEC.md`、`plan.md`
+- 検証はlint、型チェック、production buildとし、ブラウザ操作は許可がない場合は未実施とする
+- ツールバーの「目次」操作で本文中のカーソル位置へ目次記法を挿入し、`RichBody`がその位置に見出し一覧を描画する
+
+## 追加対応: 企業サイトの技術ノート
+
+### 対応する仕様
+
+- 企業トップのプロダクト一覧下に「技術ノート」を追加する
+- 公開済み記事が0件の場合はトップのセクションを表示しない
+- 企業サイトのヘッダーとフッターには常に技術ノート導線を表示する
+- `/circle/admin`から技術ノートを個別に作成、編集、削除でき、公開一覧へ移動できるようにする
+- 企業トップの技術ノートカードは自社プロダクトカードと同じ幅、16:9画像領域、横スクロール配置にする
+
+### 実装方針
+
+- 既存の記事編集器とFirebase認証・管理者判定を再利用する
+- Firestoreはサークルニュースと分けた`techNotes`コレクションを使用する
+- 公開側は`/tech-notes`と`/tech-notes/[id]`を`CorporateLayout`で実装し、トップには最新3件だけ表示する
+- サーバー側取得時に公開日時を判定し、予約中の記事は公開しない
+
+### 変更予定のファイルと理由
+
+- `SPEC.md`, `plan.md`: 技術ノートの公開位置、管理境界、空状態を正式仕様として記録するため
+- `data/techNotes.ts`, `lib/firebase/types.ts`, `lib/firebase/content.ts`, `lib/firebase/content.server.ts`: 専用データ型、CRUD、公開取得を追加するため
+- `components/admin/AdminMessageManager.tsx`, `components/admin/AdminContentManager.tsx`: 管理項目、記事編集、公開ページ導線を追加するため
+- `app/tech-notes/**`, `components/corporate/CorporateTechNoteList.tsx`: 企業側の一覧、記事カード、詳細を実装するため
+- `app/page.tsx`, `components/corporate/CorporateLayout.tsx`, `app/globals.css`: トップとヘッダー・フッターの導線、企業デザインを追加するため
+- `firestore.rules`: 専用コレクションの形式と管理者だけの書き込みを強制するため
+
+### 影響範囲
+
+- 企業トップ、企業サイトの共通ナビゲーション、技術ノート一覧・詳細
+- サークル管理画面の管理項目
+- Firestoreの`techNotes`とStorageの`content/techNotes/`
+- サークルのニュース、作品、新着のデータ経路は変更しない
+
+### 検証方法
+
+- `npm run lint`
+- `npx tsc --noEmit --incremental false`
+- `npm run build`
+- コード検索で技術ノートがサークルニュースに統合されていないことを確認する
+
+### 懸念点・制約
+
+- Firebase Rulesはデプロイ後に本番へ反映される
+- ブラウザ確認は事前許可が必要なため、許可がない場合は未実施とする
+
 ## 追加対応: リンク集導線と作品・ニュース一覧の統合
 
 ### 対応する仕様

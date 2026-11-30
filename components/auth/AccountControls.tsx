@@ -8,6 +8,7 @@ import { useFirebaseAuth } from '@/components/auth/FirebaseAuthProvider';
 import type { AccountPurchaseProduct } from '@/lib/accountPurchaseProducts';
 
 const OPEN_ACCOUNT_EVENT = 'yukimi:open-account';
+const COMPACT_ACCOUNT_STATUS_KEY = 'yukimi-account-status-compact';
 
 export function LoginEntryButton() {
   const pathname = usePathname();
@@ -61,6 +62,15 @@ export function AccountControls() {
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
   const [adultConfirmationSaving, setAdultConfirmationSaving] = useState(false);
   const [adultConfirmationError, setAdultConfirmationError] = useState<string | null>(null);
+  const [compactAccountStatus, setCompactAccountStatus] = useState(false);
+
+  useEffect(() => {
+    try {
+      setCompactAccountStatus(window.localStorage.getItem(COMPACT_ACCOUNT_STATUS_KEY) === 'true');
+    } catch {
+      setCompactAccountStatus(false);
+    }
+  }, []);
 
   useEffect(() => {
     const openAccount = (event: Event) => {
@@ -130,6 +140,15 @@ export function AccountControls() {
       .finally(() => setAdultConfirmationSaving(false));
   };
 
+  const changeCompactAccountStatus = (checked: boolean) => {
+    setCompactAccountStatus(checked);
+    try {
+      window.localStorage.setItem(COMPACT_ACCOUNT_STATUS_KEY, checked ? 'true' : 'false');
+    } catch {
+      // localStorageを利用できない場合も、現在のタブでは設定を反映する。
+    }
+  };
+
   const purchase = async (product: AccountPurchaseProduct, label: string) => {
     setPurchasing(product);
     setPurchaseError(null);
@@ -165,6 +184,7 @@ export function AccountControls() {
     pathname === '/contact' ||
     pathname.startsWith('/contact/') ||
     pathname.startsWith('/products') ||
+    pathname.startsWith('/tech-notes') ||
     pathname.startsWith('/kakaritsuke');
 
   if (isCorporatePage) return null;
@@ -172,24 +192,26 @@ export function AccountControls() {
   return (
     <>
       {!loading && firebaseUser && profile ? (
-        <div className="account-status" aria-label="ログイン中のアカウント情報">
-          <span className="account-welcome">
-            ようこそ {isAdmin ? '管理者' : ''}{profile.displayName}さん
-          </span>
-          {!isAdmin && hasBlueTicket ? (
-            <Image src="/icons/user/blue-ticket.png" alt="青チケット" width={16} height={16} className="account-item-icon pixel-image" unoptimized />
-          ) : null}
-          {!isAdmin && hasNightTicket ? (
-            <Image src="/icons/user/yoru-ticket.png" alt="夜チケット" width={16} height={16} className="account-item-icon pixel-image" unoptimized />
-          ) : null}
-          {!isAdmin ? (
-            <span className="account-coins" aria-label={`コイン ${profile.coins}枚`}>
-              <Image src="/icons/user/coin.png" alt="" width={16} height={16} className="account-item-icon pixel-image" unoptimized />
-              <span>{profile.coins}枚</span>
+        <div className={`account-status${compactAccountStatus ? ' is-compact' : ''}`} aria-label="ログイン中のアカウント情報">
+          {!compactAccountStatus ? <>
+            <span className="account-welcome">
+              ようこそ {isAdmin ? '管理者' : ''}{profile.displayName}さん
             </span>
-          ) : null}
-          <button type="button" className="account-settings-button" onClick={() => setModal('settings')}>
-            設定
+            {!isAdmin && hasBlueTicket ? (
+              <Image src="/icons/user/blue-ticket.png" alt="青チケット" width={16} height={16} className="account-item-icon pixel-image" unoptimized />
+            ) : null}
+            {!isAdmin && hasNightTicket ? (
+              <Image src="/icons/user/yoru-ticket.png" alt="夜チケット" width={16} height={16} className="account-item-icon pixel-image" unoptimized />
+            ) : null}
+            {!isAdmin ? (
+              <span className="account-coins" aria-label={`コイン ${profile.coins}枚`}>
+                <Image src="/icons/user/coin.png" alt="" width={16} height={16} className="account-item-icon pixel-image" unoptimized />
+                <span>{profile.coins}枚</span>
+              </span>
+            ) : null}
+          </> : null}
+          <button type="button" className="account-settings-button" aria-label="設定を開く" title="設定" onClick={() => setModal('settings')}>
+            <Image src="/icons/default/tools.png" alt="" width={32} height={32} className="account-settings-icon pixel-image" unoptimized />
           </button>
         </div>
       ) : null}
@@ -246,6 +268,14 @@ export function AccountControls() {
                       </div>
                       {formError ? <p className="form-error">{formError}</p> : null}
                     </form>
+
+                    <section className="account-display-setting">
+                      <label>
+                        <input type="checkbox" checked={compactAccountStatus} onChange={(event) => changeCompactAccountStatus(event.target.checked)} />
+                        設定アイコンだけ表示
+                      </label>
+                      <p>この設定はこのブラウザにだけ保存されます。</p>
+                    </section>
 
                     <section className="account-adult-setting">
                       <label className="account-adult-confirmation">

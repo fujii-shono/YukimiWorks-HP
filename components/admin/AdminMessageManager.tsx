@@ -25,6 +25,7 @@ const adminSections = [
   { id: 'goods', label: 'グッズ' },
   { id: 'links', label: 'リンク集' },
   { id: 'news', label: 'ニュース' },
+  { id: 'techNotes', label: '技術ノート' },
   { id: 'analytics', label: 'アクセス分析' },
 ] as const;
 
@@ -52,7 +53,7 @@ function initialPublishedAt() {
 export function AdminMessageManager({ basePath = '/circle/admin' }: { basePath?: '/circle/admin' }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { firebaseUser, profile, loading, profileLoading } = useFirebaseAuth();
+  const { firebaseUser, profile, loading, profileLoading, authResolved, profileResolved } = useFirebaseAuth();
   const [messages, setMessages] = useState<FirebaseMessage[]>([]);
   const [body, setBody] = useState('');
   const [publishedAt, setPublishedAt] = useState(initialPublishedAt);
@@ -89,9 +90,9 @@ export function AdminMessageManager({ basePath = '/circle/admin' }: { basePath?:
   }, [activeSection, isAdmin]);
 
   useEffect(() => {
-    if (loading || profileLoading) return;
+    if (loading || profileLoading || !authResolved || (firebaseUser && !profileResolved)) return;
     if (!firebaseUser || !isAdmin) router.replace('/');
-  }, [firebaseUser, isAdmin, loading, profileLoading, router]);
+  }, [authResolved, firebaseUser, isAdmin, loading, profileLoading, profileResolved, router]);
 
   useEffect(() => {
     if (activeSection !== 'messages') return;
@@ -231,7 +232,7 @@ export function AdminMessageManager({ basePath = '/circle/admin' }: { basePath?:
     router.push(basePath);
   };
 
-  if (loading || profileLoading) return <p className="admin-access-message">ログイン情報を確認しています…</p>;
+  if (loading || profileLoading || !authResolved || (firebaseUser && !profileResolved)) return <p className="admin-access-message">ログイン情報を確認しています…</p>;
   if (!firebaseUser || !isAdmin) return <p className="admin-access-message">トップページへ移動します…</p>;
 
   if (activeSection === null) {
@@ -263,7 +264,7 @@ export function AdminMessageManager({ basePath = '/circle/admin' }: { basePath?:
   }
 
   if (activeSection !== 'messages') {
-    return <AdminContentManager kind={activeSection as 'works' | 'goods' | 'news'} onBack={backToDashboard} />;
+    return <AdminContentManager kind={activeSection as 'works' | 'goods' | 'news' | 'techNotes'} onBack={backToDashboard} />;
   }
 
   return (

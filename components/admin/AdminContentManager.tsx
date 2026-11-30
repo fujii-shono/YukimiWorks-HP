@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ProtectedImage } from '@/components/back-alley/ProtectedImage';
 import {
   deleteContentMedia,
@@ -15,7 +16,7 @@ import {
   type ContentKind,
   type FirebaseContentByKind,
 } from '@/lib/firebase/content';
-import type { FirebaseBackAlleyPortfolioItem, FirebaseContentBodySegment, FirebaseContentMedia, FirebaseDiaryEntry, FirebaseGoodsItem, FirebaseNews, FirebasePortfolioItem, FirebaseWork } from '@/lib/firebase/types';
+import type { FirebaseBackAlleyPortfolioItem, FirebaseContentBodySegment, FirebaseContentMedia, FirebaseDiaryEntry, FirebaseGoodsItem, FirebaseNews, FirebasePortfolioItem, FirebaseTechNote, FirebaseWork } from '@/lib/firebase/types';
 import { portfolioItems } from '@/data/portfolio';
 import { works } from '@/data/works';
 import { isSafeLinkHref } from '@/lib/format';
@@ -23,7 +24,7 @@ import { cropImageToThumbnail } from '@/lib/image/crop';
 import { BACK_ALLEY_ID_PATTERN, deleteBackAlleyPortfolio, saveBackAlleyPortfolio, subscribeToBackAlleyPortfolio, syncBackAlleyR18Index } from '@/lib/firebase/backAlley';
 import { getNextNumericUrlId } from '@/lib/content/urlId';
 
-const labels: Record<ContentKind, string> = { portfolio: 'ポートフォリオ', works: '作品', goods: 'グッズ', diary: '日記', news: 'ニュース' };
+const labels: Record<ContentKind, string> = { portfolio: 'ポートフォリオ', works: '作品', goods: 'グッズ', diary: '日記', news: 'ニュース', techNotes: '技術ノート' };
 const CONTENT_URL_ID_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$/;
 const staticContentIds = {
   portfolio: new Set(portfolioItems.map((item) => item.id)),
@@ -62,7 +63,7 @@ function initialBodyBlocks(): AdminBodyBlock[] {
   return [{ id: 'initial-body-text', type: 'text', value: '' }];
 }
 
-function getBodyBlocks(record: FirebaseWork | FirebaseGoodsItem | FirebaseDiaryEntry | FirebaseNews): AdminBodyBlock[] {
+function getBodyBlocks(record: FirebaseWork | FirebaseGoodsItem | FirebaseDiaryEntry | FirebaseNews | FirebaseTechNote): AdminBodyBlock[] {
   if (record.bodySegments.length) {
     return record.bodySegments.map((segment) => {
       if (segment.type === 'text') return { id: bodyBlockId(), type: 'text', value: segment.value };
@@ -103,6 +104,10 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
   const [error, setError] = useState<string | null>(null);
   const [backAlley, setBackAlley] = useState(false);
   const [r18, setR18] = useState(false);
+  const activeBodyInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const [activeBodyBlockId, setActiveBodyBlockId] = useState<string | null>(null);
+  const primaryInputRef = useRef<HTMLInputElement | null>(null);
+  const textHistoryRef = useRef(new Map<string, { entries: string[]; index: number }>());
 
   useEffect(() => subscribeToFirebaseContent(kind, (records) => setItems(records as AnyContent[]), () => setError('一覧を読み込めませんでした。')), [kind]);
   useEffect(() => {
@@ -117,8 +122,8 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
   }, [kind]);
 
   const requiresPrimary = kind === 'portfolio' || backAlley;
-  const supportsCustomUrlId = kind === 'portfolio' || kind === 'works' || kind === 'goods';
-  const supportsRichBody = kind === 'works' || kind === 'goods' || kind === 'diary' || kind === 'news';
+  const supportsCustomUrlId = kind === 'portfolio' || kind === 'works' || kind === 'goods' || kind === 'techNotes';
+  const supportsRichBody = kind === 'works' || kind === 'goods' || kind === 'diary' || kind === 'news' || kind === 'techNotes';
   const categoryOptions = kind === 'diary' ? categories.diary : [];
   const now = Date.now();
 
@@ -134,6 +139,9 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
     setRemovedMedia([]);
     setBackAlley(false);
     setR18(false);
+    setActiveBodyBlockId(null);
+    activeBodyInputRef.current = null;
+    textHistoryRef.current.clear();
     setError(null);
   };
 
@@ -143,6 +151,9 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
   };
 
   const openEdit = (item: AnyContent) => {
+    textHistoryRef.current.clear();
+    setActiveBodyBlockId(null);
+    activeBodyInputRef.current = null;
     setEditing(item);
     setEditingBackAlley(null);
     const common = {
@@ -175,7 +186,7 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
       setPrimary(record.eyecatch);
       setBodyBlocks(getBodyBlocks(record));
     } else {
-      const record = item as FirebaseNews;
+      const record = item as FirebaseNews | FirebaseTechNote;
       setForm({ ...emptyForm(), ...common, featured: record.featured });
       setPrimary(record.thumbnail);
       setBodyBlocks(getBodyBlocks(record));
@@ -258,16 +269,101 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
     setPortfolioThumbnail(undefined);
   };
 
-  const addBodyBlock = (type: AdminBodyBlock['type']) => {
-    if (bodyBlocks.length >= MAX_CONTENT_BODY_SEGMENTS) return;
-    setBodyBlocks((current) => [
-      ...current,
-      type === 'text'
-        ? { id: bodyBlockId(), type, value: '' }
-        : type === 'link'
-          ? { id: bodyBlockId(), type, label: '', href: '' }
-          : { id: bodyBlockId(), type },
-    ]);
+  const insertBodyMedia = () => {
+    if (bodyBlocks.length + 2 > MAX_CONTENT_BODY_SEGMENTS || bodyBlocks.filter((block) => block.type === 'media').length >= MAX_CONTENT_MEDIA) return;
+    const mediaBlock: AdminBodyBlock = { id: bodyBlockId(), type: 'media' };
+    const textBlock: AdminBodyBlock = { id: bodyBlockId(), type: 'text', value: '' };
+    setBodyBlocks((current) => {
+      const activeIndex = activeBodyBlockId ? current.findIndex((block) => block.id === activeBodyBlockId) : current.length - 1;
+      const next = [...current];
+      next.splice(activeIndex + 1, 0, mediaBlock, textBlock);
+      return next;
+    });
+    setActiveBodyBlockId(textBlock.id);
+  };
+
+  const replaceTextSelection = (transform: (selected: string) => string) => {
+    const input = activeBodyInputRef.current;
+    if (!input || !activeBodyBlockId) return;
+    const block = bodyBlocks.find((item) => item.id === activeBodyBlockId);
+    if (!block || block.type !== 'text') return;
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    const replacement = transform(block.value.slice(start, end));
+    updateTextBlock(block.id, `${block.value.slice(0, start)}${replacement}${block.value.slice(end)}`);
+    requestAnimationFrame(() => {
+      input.focus();
+      input.setSelectionRange(start, start + replacement.length);
+    });
+  };
+
+  const updateTextBlock = (id: string, value: string, recordHistory = true) => {
+    if (recordHistory) {
+      const current = textHistoryRef.current.get(id);
+      const entries = current ? current.entries.slice(0, current.index + 1) : [];
+      if (entries.at(-1) !== value) entries.push(value);
+      const limitedEntries = entries.slice(-100);
+      textHistoryRef.current.set(id, { entries: limitedEntries, index: limitedEntries.length - 1 });
+    }
+    updateBodyBlock(id, { value });
+  };
+
+  const initializeTextHistory = (id: string, value: string) => {
+    if (!textHistoryRef.current.has(id)) textHistoryRef.current.set(id, { entries: [value], index: 0 });
+  };
+
+  const moveTextHistory = (direction: -1 | 1) => {
+    if (!activeBodyBlockId) return;
+    const history = textHistoryRef.current.get(activeBodyBlockId);
+    if (!history) return;
+    const nextIndex = history.index + direction;
+    if (nextIndex < 0 || nextIndex >= history.entries.length) return;
+    textHistoryRef.current.set(activeBodyBlockId, { ...history, index: nextIndex });
+    updateTextBlock(activeBodyBlockId, history.entries[nextIndex], false);
+    requestAnimationFrame(() => activeBodyInputRef.current?.focus());
+  };
+
+  const prefixSelectedLines = (prefix: string) => replaceTextSelection((selected) => {
+    const value = selected || '';
+    return value.split('\n').map((line, index) => `${prefix === '1. ' ? `${index + 1}. ` : prefix}${line.replace(/^(##\s+|-\s+|\d+\.\s+)/, '')}`).join('\n');
+  });
+
+  const alignSelection = (alignment: 'left' | 'center' | 'right') => replaceTextSelection((selected) => `:::${alignment}\n${selected}\n:::`);
+
+  const insertTableOfContents = () => {
+    const input = activeBodyInputRef.current;
+    if (!input || !activeBodyBlockId) return;
+    const block = bodyBlocks.find((item) => item.id === activeBodyBlockId);
+    if (!block || block.type !== 'text') return;
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    const before = block.value.slice(0, start);
+    const after = block.value.slice(end);
+    const leadingNewline = before && !before.endsWith('\n') ? '\n' : '';
+    const trailingNewline = after && !after.startsWith('\n') ? '\n' : '';
+    const replacement = `${leadingNewline}[[toc]]${trailingNewline}`;
+    const cursor = start + replacement.length;
+    updateTextBlock(block.id, `${before}${replacement}${after}`);
+    requestAnimationFrame(() => {
+      input.focus();
+      input.setSelectionRange(cursor, cursor);
+    });
+  };
+
+  const insertInlineLink = () => {
+    const input = activeBodyInputRef.current;
+    if (!input || !activeBodyBlockId) return;
+    const block = bodyBlocks.find((item) => item.id === activeBodyBlockId);
+    if (!block || block.type !== 'text') return;
+    const selected = block.value.slice(input.selectionStart, input.selectionEnd);
+    const label = selected || window.prompt('リンクの表示テキストを入力してください。') || '';
+    if (!label) return;
+    const href = window.prompt('リンク先URLを入力してください。', 'https://')?.trim() ?? '';
+    if (!isSafeLinkHref(href)) {
+      setError('リンクURLはhttp(s) URLまたはサイト内の「/」から始まるパスを入力してください。');
+      return;
+    }
+    replaceTextSelection(() => `[${label}](${href})`);
   };
 
   const updateBodyBlock = (id: string, values: Partial<AdminBodyBlock>) => {
@@ -426,6 +522,7 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
   if (mode === 'list') return (
     <div className="admin-message-manager">
       <div className="admin-subpage-header"><h2>{labels[kind]}</h2><button type="button" onClick={onBack}>管理項目へ戻る</button></div>
+      {kind === 'techNotes' ? <p><Link href="/tech-notes" className="pixel-button">公開中の技術ノートを見る</Link></p> : null}
       <section className="admin-message-list">
         <div className="admin-list-heading"><h3>登録済み{labels[kind]}</h3><button type="button" className="pixel-button" onClick={openNew}>新規追加</button></div>
         {notice ? <p className="form-success">{notice}</p> : null}{error ? <p className="form-error">{error}</p> : null}
@@ -438,7 +535,11 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
               {item.publishedAt.toMillis() > now ? <span className="admin-message-x-status">公開予約</span> : null}
               <p>{item.title}</p>
               {diaryExcerpt ? <p className="admin-content-list-summary">{diaryExcerpt}</p> : null}
-              <div><button type="button" onClick={() => openEdit(item)} disabled={busy}>編集</button><button type="button" onClick={() => void remove(item)} disabled={busy}>削除</button></div>
+              <div>
+                {kind === 'techNotes' && item.publishedAt.toMillis() <= now ? <Link href={`/tech-notes/${item.id}`} className="admin-content-public-link">公開ページ</Link> : null}
+                <button type="button" onClick={() => openEdit(item)} disabled={busy}>編集</button>
+                <button type="button" onClick={() => void remove(item)} disabled={busy}>削除</button>
+              </div>
             </article>
           );
         })}
@@ -459,12 +560,32 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
     <div className="admin-message-manager">
       <div className="admin-subpage-header"><h2>{editing || editingBackAlley ? `${labels[kind]}編集` : `新しい${labels[kind]}`}</h2><button type="button" onClick={() => { reset(); setMode('list'); }} disabled={busy || preparingPrimary}>一覧へ戻る</button></div>
       <form className="admin-message-form admin-content-form" onSubmit={submit}>
-        {supportsCustomUrlId ? <><label htmlFor="content-url-id">URL ID（/{kind === 'works' ? 'works' : kind === 'goods' ? 'goods' : 'portfolio'}/ の後ろ、任意）</label><input id="content-url-id" value={form.urlId} maxLength={80} disabled={Boolean(editingBackAlley)} autoCapitalize="none" spellCheck={false} onChange={(event) => update('urlId', event.target.value)} placeholder="空欄の場合は番号を自動付与" /><p className="admin-content-thumbnail-note">未入力で保存すると、未使用の番号を自動で付与します。手入力では半角小文字の英数字とハイフンを使用できます。変更すると以前のURLは使えなくなります。</p></> : null}
+        {supportsCustomUrlId ? <><label htmlFor="content-url-id">URL ID（/{kind === 'works' ? 'works' : kind === 'goods' ? 'goods' : kind === 'techNotes' ? 'tech-notes' : 'portfolio'}/ の後ろ、任意）</label><input id="content-url-id" value={form.urlId} maxLength={80} disabled={Boolean(editingBackAlley)} autoCapitalize="none" spellCheck={false} onChange={(event) => update('urlId', event.target.value)} placeholder="空欄の場合は番号を自動付与" /><p className="admin-content-thumbnail-note">未入力で保存すると、未使用の番号を自動で付与します。手入力では半角小文字の英数字とハイフンを使用できます。変更すると以前のURLは使えなくなります。</p></> : null}
         <label htmlFor="content-title">タイトル</label><input id="content-title" value={form.title} maxLength={120} required onChange={(event) => update('title', event.target.value)} />
         {kind === 'portfolio' || backAlley ? <><label htmlFor="content-description">説明</label><textarea id="content-description" value={form.description} rows={4} required onChange={(event) => update('description', event.target.value)} /></> : null}
         {supportsRichBody && !backAlley ? (
           <fieldset className="admin-body-editor">
             <legend>本文（文章・外部リンク・メディア）</legend>
+            <div className="admin-editor-eyecatch-row">
+              <strong>{kind === 'diary' ? 'アイキャッチ' : 'ヘッダー画像'}</strong>
+              <button type="button" onClick={() => primaryInputRef.current?.click()}>{kind === 'diary' ? 'アイキャッチを設定' : 'ヘッダー画像を設定'}</button>
+            </div>
+            <div className="admin-editor-toolbar" role="toolbar" aria-label="本文の書式設定" onMouseDown={(event) => event.preventDefault()}>
+              <button type="button" onClick={() => moveTextHistory(-1)} aria-label="戻る">戻る</button>
+              <button type="button" onClick={() => moveTextHistory(1)} aria-label="進む">進む</button>
+              <button type="button" onClick={() => prefixSelectedLines('## ')}>見出し</button>
+              <button type="button" onClick={insertTableOfContents}>目次</button>
+              <button type="button" onClick={() => prefixSelectedLines('- ')}>箇条書き</button>
+              <button type="button" onClick={() => prefixSelectedLines('1. ')}>番号リスト</button>
+              <button type="button" onClick={() => replaceTextSelection(() => '\n---\n')}>区切りを追加</button>
+              <button type="button" onClick={() => replaceTextSelection((selected) => `**${selected}**`)}>太字</button>
+              <button type="button" onClick={() => replaceTextSelection((selected) => `*${selected}*`)}>斜体</button>
+              <button type="button" onClick={() => alignSelection('left')}>左揃え</button>
+              <button type="button" onClick={() => alignSelection('center')}>中央揃え</button>
+              <button type="button" onClick={() => alignSelection('right')}>右揃え</button>
+              <button type="button" onClick={insertInlineLink}>リンク</button>
+              <button type="button" onClick={insertBodyMedia} disabled={bodyBlocks.length + 2 > MAX_CONTENT_BODY_SEGMENTS || bodyBlocks.filter((block) => block.type === 'media').length >= MAX_CONTENT_MEDIA}>画像</button>
+            </div>
             {bodyBlocks.map((block, index) => (
               <section className="admin-body-block" key={block.id}>
                 <div className="admin-body-block-heading">
@@ -476,7 +597,7 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
                   </div>
                 </div>
                 {block.type === 'text' ? (
-                  <><label htmlFor={`content-body-text-${block.id}`}>文章</label><textarea id={`content-body-text-${block.id}`} rows={7} value={block.value} onChange={(event) => updateBodyBlock(block.id, { value: event.target.value })} placeholder="本文中にURLを直接書くと、リンク化されOGPがある場合はカードも表示されます。" /></>
+                  <><label htmlFor={`content-body-text-${block.id}`}>文章</label><textarea id={`content-body-text-${block.id}`} rows={12} value={block.value} ref={activeBodyBlockId === block.id ? activeBodyInputRef : undefined} onFocus={(event) => { activeBodyInputRef.current = event.currentTarget; setActiveBodyBlockId(block.id); initializeTextHistory(block.id, block.value); }} onChange={(event) => updateTextBlock(block.id, event.target.value)} placeholder="本文を入力し、選択した文字に上のツールバーから書式を設定できます。" /></>
                 ) : null}
                 {block.type === 'link' ? (
                   <div className="admin-body-link-fields">
@@ -494,17 +615,12 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
                 ) : null}
               </section>
             ))}
-            <div className="admin-body-add-actions">
-              <button type="button" onClick={() => addBodyBlock('text')} disabled={bodyBlocks.length >= MAX_CONTENT_BODY_SEGMENTS}>文章を追加</button>
-              <button type="button" onClick={() => addBodyBlock('link')} disabled={bodyBlocks.length >= MAX_CONTENT_BODY_SEGMENTS}>外部リンクを追加</button>
-              <button type="button" onClick={() => addBodyBlock('media')} disabled={bodyBlocks.length >= MAX_CONTENT_BODY_SEGMENTS || bodyBlocks.filter((block) => block.type === 'media').length >= MAX_CONTENT_MEDIA}>メディアを追加</button>
-            </div>
           </fieldset>
         ) : null}
         {categoryOptions.length && !backAlley ? <><label htmlFor="content-category">カテゴリ</label><select id="content-category" value={form.category} required onChange={(event) => update('category', event.target.value)}><option value="">選択してください</option>{categoryOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></> : null}
         {kind === 'portfolio' || kind === 'works' ? <><label htmlFor="content-tags">タグ（カンマ区切り）</label><input id="content-tags" value={form.tags} onChange={(event) => update('tags', event.target.value)} /></> : null}
         <label htmlFor="content-published-at">公開日時（日本時間）</label><input id="content-published-at" type="datetime-local" value={form.publishedAt} required onChange={(event) => update('publishedAt', event.target.value)} />
-        <label htmlFor="content-primary">{backAlley ? 'R18作品画像' : kind === 'portfolio' ? '作品ファイル（画像・動画）' : kind === 'goods' ? 'グッズ画像（任意）' : kind === 'diary' ? 'アイキャッチ（任意）' : 'サムネイル（任意）'}</label><input id="content-primary" type="file" accept={kind === 'portfolio' && !backAlley ? 'image/*,video/*' : 'image/*'} required={requiresPrimary && !primary && !editingBackAlley?.image} disabled={busy || preparingPrimary} onChange={(event) => void choosePrimary(event.target.files?.[0])} />
+        <label htmlFor="content-primary">{backAlley ? 'R18作品画像' : kind === 'portfolio' ? '作品ファイル（画像・動画）' : kind === 'goods' ? 'グッズ画像（任意）' : kind === 'diary' ? 'アイキャッチ（任意）' : 'サムネイル（任意）'}</label><input ref={primaryInputRef} id="content-primary" type="file" accept={kind === 'portfolio' && !backAlley ? 'image/*,video/*' : 'image/*'} required={requiresPrimary && !primary && !editingBackAlley?.image} disabled={busy || preparingPrimary} onChange={(event) => void choosePrimary(event.target.files?.[0])} />
         {kind !== 'portfolio' && !backAlley ? <p className="admin-content-thumbnail-note">アイキャッチ・サムネイルは16:9で中央トリミングして保存します。本文メディアは元画像のままです。</p> : null}
         {primary ? <div className="admin-media-row"><a href={primary.url} target="_blank" rel="noreferrer">登録済み{primary.type === 'video' ? '動画' : '画像'}</a><button type="button" onClick={() => removeExisting(primary)}>削除</button></div> : null}
         {editingBackAlley?.image ? <ProtectedImage path={editingBackAlley.image.path} alt={editingBackAlley.image.alt} /> : null}

@@ -20,6 +20,8 @@ type AuthContextValue = {
   profile: SiteUser | null;
   loading: boolean;
   profileLoading: boolean;
+  authResolved: boolean;
+  profileResolved: boolean;
   configured: boolean;
   error: string | null;
   signIn: () => Promise<void>;
@@ -96,6 +98,8 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
   const [profile, setProfile] = useState<SiteUser | null>(null);
   const [loading, setLoading] = useState(configured);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [authResolved, setAuthResolved] = useState(!configured);
+  const [profileResolved, setProfileResolved] = useState(!configured);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -113,6 +117,8 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
       if (!services) {
         window.clearTimeout(timeout);
         setLoading(false);
+        setAuthResolved(true);
+        setProfileResolved(true);
         return () => { active = false; };
       }
 
@@ -124,6 +130,9 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
           window.clearTimeout(timeout);
           setFirebaseUser(user);
           setProfile(null);
+          setAuthResolved(true);
+          setProfileResolved(!user);
+          setProfileLoading(Boolean(user));
           setError(null);
           setLoading(false);
         },
@@ -153,11 +162,13 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
     if (!services || !firebaseUser) {
       setProfile(null);
       setProfileLoading(false);
+      setProfileResolved(true);
       return;
     }
 
     let active = true;
     let unsubscribeProfile = () => {};
+    setProfileResolved(false);
     setProfileLoading(true);
     const timeout = window.setTimeout(() => {
       if (!active) return;
@@ -173,6 +184,7 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
           (snapshot) => {
             const data = snapshot.data();
             setProfile(parseSiteUser(data));
+            setProfileResolved(true);
             setProfileLoading(false);
             window.clearTimeout(timeout);
             setError(null);
@@ -217,6 +229,9 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
       // SafariでAuth observerの通知が遅延しても、Popup成功結果を直ちに画面へ反映する。
       setFirebaseUser(credential.user);
       setProfile(null);
+      setAuthResolved(true);
+      setProfileResolved(false);
+      setProfileLoading(true);
       setLoading(false);
     } catch (signInError) {
       const code = typeof signInError === 'object' && signInError && 'code' in signInError ? String(signInError.code) : '';
@@ -307,6 +322,8 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
       profile,
       loading,
       profileLoading,
+      authResolved,
+      profileResolved,
       configured,
       error,
       signIn,
@@ -318,7 +335,7 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
       purchaseProduct,
       openBillingPortal,
     }),
-    [configured, error, firebaseUser, loading, openBillingPortal, profile, profileLoading, purchaseProduct, retryFirebaseConnection, signIn, signOut, updateAdultConfirmation, updateBackAlleyConfirmation, updateDisplayName],
+    [authResolved, configured, error, firebaseUser, loading, openBillingPortal, profile, profileLoading, profileResolved, purchaseProduct, retryFirebaseConnection, signIn, signOut, updateAdultConfirmation, updateBackAlleyConfirmation, updateDisplayName],
   );
 
   return <FirebaseAuthContext.Provider value={value}>{children}</FirebaseAuthContext.Provider>;

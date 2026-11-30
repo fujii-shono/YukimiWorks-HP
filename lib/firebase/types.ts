@@ -166,4 +166,6 @@ export type FirebaseNews = {
   updatedAt?: Timestamp;
 };
 
-export type FirebaseContentRecord = FirebasePortfolioItem | FirebaseWork | FirebaseGoodsItem | FirebaseDiaryEntry | FirebaseNews;
+export type FirebaseTechNote = FirebaseNews;
+
+export type FirebaseContentRecord = FirebasePortfolioItem | FirebaseWork | FirebaseGoodsItem | FirebaseDiaryEntry | FirebaseNews | FirebaseTechNote;

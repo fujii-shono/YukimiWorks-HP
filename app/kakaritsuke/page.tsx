@@ -148,6 +148,15 @@ export default function KakaritsukePage() {
         </div>
       </section>
 
+      <section className="corporate-section" aria-labelledby="kakaritsuke-approach-title">
+        <div className="corporate-container kakaritsuke-content kakaritsuke-intro">
+          <div className="corporate-section-heading">
+            <h2 id="kakaritsuke-approach-title">効果の大きいところから、小さく作る</h2>
+          </div>
+          <p>かかりつけ開発室では、今ある仕組みを活かしながら、負担を減らせる部分に絞ってご提案します。必要なところだけを作るので、費用を抑えて始められます。</p>
+        </div>
+      </section>
+
       <section className="corporate-cta-section">
         <div className="corporate-container kakaritsuke-content">
           <h2>まずはご相談から</h2>

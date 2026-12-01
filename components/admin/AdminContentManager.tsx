@@ -6,17 +6,21 @@ import { ProtectedImage } from '@/components/back-alley/ProtectedImage';
 import {
   deleteContentMedia,
   deleteFirebaseContent,
+  CONTENT_ATTACHMENT_ACCEPT,
   getContentMedia,
+  MAX_CONTENT_ATTACHMENTS,
   MAX_CONTENT_BODY_SEGMENTS,
   MAX_CONTENT_MEDIA,
   saveFirebaseContent,
   subscribeToFirebaseContent,
   uploadContentFiles,
+  uploadContentAttachment,
+  validateContentAttachment,
   validateContentFiles,
   type ContentKind,
   type FirebaseContentByKind,
 } from '@/lib/firebase/content';
-import type { FirebaseBackAlleyPortfolioItem, FirebaseContentBodySegment, FirebaseContentMedia, FirebaseDiaryEntry, FirebaseGoodsItem, FirebaseNews, FirebasePortfolioItem, FirebaseTechNote, FirebaseWork } from '@/lib/firebase/types';
+import type { FirebaseBackAlleyPortfolioItem, FirebaseContentAttachment, FirebaseContentBodySegment, FirebaseContentMedia, FirebaseDiaryEntry, FirebaseGoodsItem, FirebaseNews, FirebasePortfolioItem, FirebaseTechNote, FirebaseWork } from '@/lib/firebase/types';
 import { portfolioItems } from '@/data/portfolio';
 import { works } from '@/data/works';
 import { isSafeLinkHref } from '@/lib/format';
@@ -54,6 +58,7 @@ type AnyContent = FirebaseContentByKind[ContentKind];
 type AdminBodyBlock =
   | { id: string; type: 'text'; value: string }
   | { id: string; type: 'link'; label: string; href: string }
+  | { id: string; type: 'file'; label: string; attachment?: FirebaseContentAttachment; selectedFile?: File }
   | { id: string; type: 'media'; media?: FirebaseContentMedia; file?: File };
 
 function bodyBlockId() {
@@ -69,6 +74,7 @@ function getBodyBlocks(record: FirebaseWork | FirebaseGoodsItem | FirebaseDiaryE
     return record.bodySegments.map((segment) => {
       if (segment.type === 'text') return { id: bodyBlockId(), type: 'text', value: segment.value };
       if (segment.type === 'link') return { id: bodyBlockId(), type: 'link', label: segment.label, href: segment.href };
+      if (segment.type === 'file') return { id: bodyBlockId(), type: 'file', label: segment.label, attachment: segment.file };
       return { id: bodyBlockId(), type: 'media', media: segment.media };
     });
   }
@@ -105,7 +111,7 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
   const [bodyBlocks, setBodyBlocks] = useState<AdminBodyBlock[]>(initialBodyBlocks);
   const [newPrimary, setNewPrimary] = useState<File | null>(null);
   const [newPortfolioThumbnail, setNewPortfolioThumbnail] = useState<File | null>(null);
-  const [removedMedia, setRemovedMedia] = useState<FirebaseContentMedia[]>([]);
+  const [removedMedia, setRemovedMedia] = useState<Array<FirebaseContentMedia | FirebaseContentAttachment>>([]);
   const [mode, setMode] = useState<'list' | 'form'>('list');
   const [busy, setBusy] = useState(false);
   const [preparingPrimary, setPreparingPrimary] = useState(false);
@@ -271,6 +277,24 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
     }
   };
 
+  const chooseBodyAttachment = (blockId: string, file: File | undefined) => {
+    if (!file) return;
+    try {
+      const existingCount = bodyBlocks.filter((block) => block.type === 'file' && block.id !== blockId).length;
+      validateContentAttachment(file, existingCount);
+      const currentBlock = bodyBlocks.find((block) => block.id === blockId);
+      if (currentBlock?.type === 'file' && currentBlock.attachment) {
+        setRemovedMedia((current) => current.some((item) => item.path === currentBlock.attachment?.path) ? current : [...current, currentBlock.attachment as FirebaseContentAttachment]);
+      }
+      setBodyBlocks((current) => current.map((block) => block.id === blockId && block.type === 'file'
+        ? { ...block, label: block.label.trim() ? block.label : file.name, selectedFile: file }
+        : block));
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'ファイルを選択できませんでした。');
+    }
+  };
+
   const removeExisting = (target: FirebaseContentMedia) => {
     setRemovedMedia((current) => [...current, target]);
     setPrimary(undefined);
@@ -289,6 +313,19 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
       const activeIndex = activeBodyBlockId ? current.findIndex((block) => block.id === activeBodyBlockId) : current.length - 1;
       const next = [...current];
       next.splice(activeIndex + 1, 0, mediaBlock, textBlock);
+      return next;
+    });
+    setActiveBodyBlockId(textBlock.id);
+  };
+
+  const insertBodyAttachment = () => {
+    if (bodyBlocks.length + 2 > MAX_CONTENT_BODY_SEGMENTS || bodyBlocks.filter((block) => block.type === 'file').length >= MAX_CONTENT_ATTACHMENTS) return;
+    const fileBlock: AdminBodyBlock = { id: bodyBlockId(), type: 'file', label: '' };
+    const textBlock: AdminBodyBlock = { id: bodyBlockId(), type: 'text', value: '' };
+    setBodyBlocks((current) => {
+      const activeIndex = activeBodyBlockId ? current.findIndex((block) => block.id === activeBodyBlockId) : current.length - 1;
+      const next = [...current];
+      next.splice(activeIndex + 1, 0, fileBlock, textBlock);
       return next;
     });
     setActiveBodyBlockId(textBlock.id);
@@ -395,6 +432,7 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
   const removeBodyBlock = (index: number) => {
     const target = bodyBlocks[index];
     if (target?.type === 'media' && target.media) setRemovedMedia((removed) => [...removed, target.media as FirebaseContentMedia]);
+    if (target?.type === 'file' && target.attachment) setRemovedMedia((removed) => [...removed, target.attachment as FirebaseContentAttachment]);
     setBodyBlocks((current) => current.filter((_, currentIndex) => currentIndex !== index));
   };
 
@@ -402,7 +440,7 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
     event.preventDefault();
     setBusy(true);
     setError(null);
-    let uploaded: FirebaseContentMedia[] = [];
+    let uploaded: Array<FirebaseContentMedia | FirebaseContentAttachment> = [];
     try {
       const requestedUrlId = form.urlId.trim();
       const existingId = editing?.id ?? editingBackAlley?.id;
@@ -467,6 +505,15 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
           if (!block.label.trim() || !block.href.trim()) throw new Error('外部リンクは表示テキストとURLの両方を入力してください。');
           if (!isSafeLinkHref(block.href.trim())) throw new Error('リンクURLはhttp(s) URLまたはサイト内の「/」から始まるパスを入力してください。');
           resolvedBodySegments.push({ type: 'link', label: block.label.trim(), href: block.href.trim() });
+        } else if (block.type === 'file') {
+          if (!block.label.trim()) throw new Error('本文ファイルの表示テキストを入力してください。');
+          let resolvedAttachment = block.attachment;
+          if (block.selectedFile) {
+            resolvedAttachment = await uploadContentAttachment(kind, recordId, block.selectedFile);
+            uploaded.push(resolvedAttachment);
+          }
+          if (!resolvedAttachment) throw new Error('PDFまたはテキストファイル（.txt）を選択してください。');
+          resolvedBodySegments.push({ type: 'file', label: block.label.trim(), file: resolvedAttachment });
         } else {
           let resolvedMedia = block.media;
           if (block.file) {
@@ -583,7 +630,7 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
         {kind === 'portfolio' || backAlley ? <><label htmlFor="content-description">説明</label><textarea id="content-description" value={form.description} rows={4} required onChange={(event) => update('description', event.target.value)} /></> : null}
         {supportsRichBody && !backAlley ? (
           <fieldset className="admin-body-editor">
-            <legend>本文（文章・外部リンク・メディア）</legend>
+            <legend>本文（文章・外部リンク・メディア・ファイル）</legend>
             <div className="admin-editor-eyecatch-row">
               <strong>{kind === 'diary' ? 'アイキャッチ' : 'ヘッダー画像'}</strong>
               <button type="button" onClick={() => primaryInputRef.current?.click()}>{kind === 'diary' ? 'アイキャッチを設定' : 'ヘッダー画像を設定'}</button>
@@ -603,6 +650,7 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
               <button type="button" onClick={() => alignSelection('right')}>右揃え</button>
               <button type="button" onClick={insertInlineLink}>リンク</button>
               <button type="button" onClick={insertBodyMedia} disabled={bodyBlocks.length + 2 > MAX_CONTENT_BODY_SEGMENTS || bodyBlocks.filter((block) => block.type === 'media').length >= MAX_CONTENT_MEDIA}>画像</button>
+              <button type="button" onClick={insertBodyAttachment} disabled={bodyBlocks.length + 2 > MAX_CONTENT_BODY_SEGMENTS || bodyBlocks.filter((block) => block.type === 'file').length >= MAX_CONTENT_ATTACHMENTS}>ファイル</button>
             </div>
             {bodyBlocks.map((block, index) => (
               <section className="admin-body-block" key={block.id}>
@@ -629,6 +677,17 @@ export function AdminContentManager({ kind, onBack }: { kind: Exclude<ContentKin
                     <label htmlFor={`content-body-media-${block.id}`}>{block.media ? '差し替える' : kind === 'goods' ? '画像を選択' : '画像・動画を選択'}</label>
                     <input id={`content-body-media-${block.id}`} type="file" accept={kind === 'goods' ? 'image/*' : 'image/*,video/*'} required={!block.media && !block.file} onChange={(event) => chooseBodyMedia(block.id, event.target.files?.[0])} />
                     {block.file ? <span>{block.file.name}</span> : null}
+                  </div>
+                ) : null}
+                {block.type === 'file' ? (
+                  <div className="admin-body-link-fields">
+                    <label htmlFor={`content-body-file-label-${block.id}`}>表示テキスト</label>
+                    <input id={`content-body-file-label-${block.id}`} value={block.label} required onChange={(event) => updateBodyBlock(block.id, { label: event.target.value })} placeholder="例: 資料を開く" />
+                    {block.attachment ? <a href={block.attachment.url} target="_blank" rel="noreferrer">登録済みファイルを開く</a> : null}
+                    <label htmlFor={`content-body-file-${block.id}`}>{block.attachment ? '差し替える' : 'PDFまたはテキストファイルを選択'}</label>
+                    <input id={`content-body-file-${block.id}`} type="file" accept={CONTENT_ATTACHMENT_ACCEPT} required={!block.attachment && !block.selectedFile} onChange={(event) => chooseBodyAttachment(block.id, event.target.files?.[0])} />
+                    <span>{block.selectedFile?.name ?? block.attachment?.name ?? ''}</span>
+                    <small>PDFまたは.txt、1件10MBまで。記事内では通常のリンクとして表示します。</small>
                   </div>
                 ) : null}
               </section>

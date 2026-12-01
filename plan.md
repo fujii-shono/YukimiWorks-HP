@@ -1,3 +1,46 @@
+# 共通本文エディターのファイルリンク
+
+## 対応する仕様
+
+- 管理画面からPDFまたはプレーンテキストを本文へ挿入できるようにする
+- 公開画面ではファイルを専用ボタンにせず、通常のリンクと同じ形式で開く
+- 許可外のファイルは選択UI、クライアント検証、Storage Rulesで拒否する
+
+## 実装方針
+
+- 保存用の本文セグメントに`file`種別を追加し、URL、Storageパス、元ファイル名、MIMEタイプ、サイズを保存する
+- 公開データへの変換時に既存の`link`セグメントへ変換し、`RichBody`の通常リンク表示を再利用する
+- 最大8件、1件10MB、`.pdf`と`.txt`のみを許可する
+- 差し替え・ブロック削除・記事削除時は既存メディアと同様にStorageの実ファイルも削除する
+
+## 変更予定のファイルと理由
+
+- `SPEC.md`, `plan.md`: 許可形式、容量、件数、表示方法を正式化するため
+- `components/admin/AdminContentManager.tsx`: ファイルブロックの追加、編集、差し替えを実装するため
+- `lib/firebase/types.ts`, `lib/firebase/content.ts`, `lib/firebase/content.server.ts`: 型、検証、Storage保存、公開表示用変換、削除を実装するため
+- `storage.rules`: 許可MIMEタイプと容量をStorage側で強制するため
+
+## 影響範囲
+
+- 作品、グッズ、日記、ニュース、技術ノートの編集・詳細表示
+- Firestoreの各`bodySegments`とStorageの`content/{contentType}/{itemId}/`
+- 既存の文章、リンク、画像、動画セグメントの保存形式は変更しない
+
+## 検証方法
+
+- `npm run lint`
+- `npx tsc --noEmit --incremental false`
+- `npm run build`
+- コード上で許可形式、件数、容量と既存データの後方互換を確認する
+
+## 懸念点・制約
+
+- 公開コンテンツのStorage URLは従来どおり公開され、保存専用操作は提供しない
+- Firebase Rulesはデプロイ後に本番へ反映される
+- ブラウザ確認は事前許可が必要なため、許可がない場合は未実施とする
+
+---
+
 # 作品・グッズ・ニュース・技術ノートの下書きリンク公開
 
 ## 対応する仕様

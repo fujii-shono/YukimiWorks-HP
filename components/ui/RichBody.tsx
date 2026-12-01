@@ -1,6 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
 import Image from 'next/image';
-import { RestrictedLink as Link } from '@/components/ui/RestrictedLink';
 import { getLinkPreview, type LinkPreview } from '@/lib/linkPreview';
 import { cn, isSafeLinkHref } from '@/lib/format';
 
@@ -171,7 +170,7 @@ export async function RichBody({ body, className }: { body: RichBodySegment[] | 
         if (segment.type === 'link') {
           if (!isSafeLinkHref(segment.href)) return null;
           return (
-            <p key={index}><Link href={segment.href} target="_blank" rel="noopener noreferrer">{segment.label}</Link></p>
+            <p key={index}><a href={segment.href} target="_blank" rel="noopener noreferrer">{segment.label}</a></p>
           );
         }
         return segment.mediaType === 'image' ? (

@@ -75,9 +75,18 @@ export type FirebaseContentMedia = {
   alt: string;
 };
 
+export type FirebaseContentAttachment = {
+  url: string;
+  path: string;
+  name: string;
+  contentType: 'application/pdf' | 'text/plain';
+  size: number;
+};
+
 export type FirebaseContentBodySegment =
   | { type: 'text'; value: string }
   | { type: 'link'; label: string; href: string }
+  | { type: 'file'; label: string; file: FirebaseContentAttachment }
   | { type: 'media'; media: FirebaseContentMedia };
 
 export type FirebasePortfolioItem = FirebasePublicationFields & {

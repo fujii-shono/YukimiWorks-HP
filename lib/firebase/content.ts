@@ -22,6 +22,7 @@ import { isSafeLinkHref } from '@/lib/format';
 import { isDraftPublication, isValidDraftToken } from '@/lib/content/publication';
 import type {
   FirebaseContentMedia,
+  FirebaseContentAttachment,
   FirebaseContentBodySegment,
   FirebaseDiaryEntry,
   FirebaseGoodsItem,
@@ -54,6 +55,29 @@ export const MAX_CONTENT_MEDIA = 8;
 export const MAX_CONTENT_BODY_SEGMENTS = 50;
 export const MAX_CONTENT_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MAX_CONTENT_VIDEO_BYTES = 100 * 1024 * 1024;
+export const MAX_CONTENT_ATTACHMENTS = 8;
+export const MAX_CONTENT_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+export const CONTENT_ATTACHMENT_ACCEPT = '.pdf,.txt,application/pdf,text/plain';
+
+function attachmentContentType(file: File): FirebaseContentAttachment['contentType'] | null {
+  const extension = file.name.toLowerCase().slice(file.name.lastIndexOf('.'));
+  if (extension === '.pdf' && (file.type === 'application/pdf' || !file.type)) return 'application/pdf';
+  if (extension === '.txt' && (file.type === 'text/plain' || !file.type)) return 'text/plain';
+  return null;
+}
+
+function isAttachment(value: unknown): value is FirebaseContentAttachment {
+  if (!value || typeof value !== 'object') return false;
+  const file = value as Partial<FirebaseContentAttachment>;
+  return typeof file.url === 'string'
+    && isSafeLinkHref(file.url)
+    && typeof file.path === 'string'
+    && typeof file.name === 'string'
+    && (file.contentType === 'application/pdf' || file.contentType === 'text/plain')
+    && typeof file.size === 'number'
+    && file.size >= 0
+    && file.size <= MAX_CONTENT_ATTACHMENT_BYTES;
+}
 
 function isMedia(value: unknown): value is FirebaseContentMedia {
   if (!value || typeof value !== 'object') return false;
@@ -71,6 +95,7 @@ function isBodySegment(value: unknown): value is FirebaseContentBodySegment {
   const segment = value as Partial<FirebaseContentBodySegment> & { type?: unknown };
   if (segment.type === 'text') return 'value' in segment && typeof segment.value === 'string';
   if (segment.type === 'link') return 'label' in segment && typeof segment.label === 'string' && 'href' in segment && typeof segment.href === 'string' && isSafeLinkHref(segment.href);
+  if (segment.type === 'file') return 'label' in segment && typeof segment.label === 'string' && 'file' in segment && isAttachment(segment.file);
   return segment.type === 'media' && 'media' in segment && isMedia(segment.media);
 }
 
@@ -152,6 +177,30 @@ export function validateContentFiles(files: File[], existingCount: number, image
   }
 }
 
+export function validateContentAttachment(file: File, existingCount: number) {
+  if (existingCount >= MAX_CONTENT_ATTACHMENTS) throw new Error(`本文ファイルは最大${MAX_CONTENT_ATTACHMENTS}件までです。`);
+  if (!attachmentContentType(file)) throw new Error('PDFまたはテキストファイル（.txt）を選択してください。');
+  if (file.size > MAX_CONTENT_ATTACHMENT_BYTES) throw new Error('本文ファイル1件の上限は10MBです。');
+}
+
+export async function uploadContentAttachment(kind: ContentKind, recordId: string, file: File): Promise<FirebaseContentAttachment> {
+  const services = getFirebaseServices();
+  if (!services) throw new Error('Firebase が設定されていません。');
+  validateContentAttachment(file, 0);
+  const contentType = attachmentContentType(file);
+  if (!contentType) throw new Error('PDFまたはテキストファイル（.txt）を選択してください。');
+  const extension = contentType === 'application/pdf' ? '.pdf' : '.txt';
+  const path = `content/${kind}/${recordId}/${crypto.randomUUID()}${extension}`;
+  const fileRef = ref(services.storage, path);
+  try {
+    await uploadBytes(fileRef, file, { contentType, contentDisposition: 'inline' });
+    return { url: await getDownloadURL(fileRef), path, name: file.name, contentType, size: file.size };
+  } catch (error) {
+    await deleteObject(fileRef).catch(() => undefined);
+    throw error;
+  }
+}
+
 export async function uploadContentFiles(kind: ContentKind | 'links', recordId: string, files: File[], imageOnly = false) {
   const services = getFirebaseServices();
   if (!services) throw new Error('Firebase が設定されていません。');
@@ -210,7 +259,7 @@ export async function deleteFirebaseContent(kind: ContentKind, item: FirebaseCon
   const services = getFirebaseServices();
   if (!services) throw new Error('Firebase が設定されていません。');
   await deleteDoc(doc(services.db, contentCollectionNames[kind], item.id));
-  await deleteContentMedia(getContentMedia(kind, item));
+  await deleteContentMedia([...getContentMedia(kind, item), ...getContentAttachments(item)]);
 }
 
 export function getContentMedia(kind: ContentKind, item: FirebaseContentByKind[ContentKind]): FirebaseContentMedia[] {
@@ -235,7 +284,12 @@ export function getContentMedia(kind: ContentKind, item: FirebaseContentByKind[C
   return [...(rich.thumbnail ? [rich.thumbnail] : []), ...rich.media, ...bodyMedia].filter((media, index, all) => all.findIndex((candidate) => candidate.path === media.path) === index);
 }
 
-export async function deleteContentMedia(media: FirebaseContentMedia[]) {
+export function getContentAttachments(item: FirebaseContentByKind[ContentKind]): FirebaseContentAttachment[] {
+  if (!('bodySegments' in item)) return [];
+  return item.bodySegments.flatMap((segment) => segment.type === 'file' ? [segment.file] : []);
+}
+
+export async function deleteContentMedia(media: Array<{ path: string }>) {
   const services = getFirebaseServices();
   if (!services) return;
   await Promise.allSettled(media.map((item) => deleteObject(ref(services.storage, item.path))));

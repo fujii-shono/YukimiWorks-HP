@@ -13,9 +13,11 @@ import { isSafeLinkHref } from '@/lib/format';
 type AdminTimestamp = { toDate: () => Date };
 type FirebaseDocument = { id: string; data: () => Record<string, unknown> };
 type StoredMedia = { type: 'image' | 'video'; url: string; path: string; alt: string };
+type StoredAttachment = { url: string; path: string; name: string; contentType: 'application/pdf' | 'text/plain'; size: number };
 type StoredBodySegment =
   | { type: 'text'; value: string }
   | { type: 'link'; label: string; href: string }
+  | { type: 'file'; label: string; file: StoredAttachment }
   | { type: 'media'; media: StoredMedia };
 
 export type GoodsItem = {
@@ -56,16 +58,31 @@ function isMedia(value: unknown): value is StoredMedia {
   return (media.type === 'image' || media.type === 'video') && typeof media.url === 'string' && typeof media.path === 'string' && typeof media.alt === 'string';
 }
 
+function isAttachment(value: unknown): value is StoredAttachment {
+  if (!value || typeof value !== 'object') return false;
+  const file = value as Partial<StoredAttachment>;
+  return typeof file.url === 'string'
+    && isSafeLinkHref(file.url)
+    && typeof file.path === 'string'
+    && typeof file.name === 'string'
+    && (file.contentType === 'application/pdf' || file.contentType === 'text/plain')
+    && typeof file.size === 'number'
+    && file.size >= 0
+    && file.size <= 10 * 1024 * 1024;
+}
+
 function isBodySegment(value: unknown): value is StoredBodySegment {
   if (!value || typeof value !== 'object' || !('type' in value)) return false;
   const segment = value as Record<string, unknown>;
   if (segment.type === 'text') return typeof segment.value === 'string';
   if (segment.type === 'link') return typeof segment.label === 'string' && typeof segment.href === 'string' && isSafeLinkHref(segment.href);
+  if (segment.type === 'file') return typeof segment.label === 'string' && isAttachment(segment.file);
   return segment.type === 'media' && isMedia(segment.media);
 }
 
 function toPublicBodySegment(segment: StoredBodySegment): WorkBodySegment | DiaryBodySegment {
   if (segment.type === 'media') return { type: 'media', src: segment.media.url, mediaType: segment.media.type, alt: segment.media.alt || undefined };
+  if (segment.type === 'file') return { type: 'link', label: segment.label, href: segment.file.url };
   return segment;
 }
 

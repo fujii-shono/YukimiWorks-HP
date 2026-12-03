@@ -14,19 +14,19 @@ export type CorporateProduct = {
 export const corporateProducts: CorporateProduct[] = [
   {
     id: 'ai-reception',
-    title: 'AI受電システム',
+    title: 'AIphone AI電話代行',
     category: '社内システム',
     summary: '電話の一次受付はAIに。担当者は用件を見て折り返す。',
     challenge:
       '接客や作業中に電話が入り、仕事が止まる。不在着信だけでは、誰からの連絡で、急ぎかどうかが分からない。',
     capabilities: [
-      'TwilioとOpenAI Realtime APIをつなぎ、音声ガイダンスの選択式ではなく、相手の回答に合わせてAIが日本語で用件を聞き取ります。',
-      '通話中の文字起こしを管理画面で確認でき、必要なら「折り返し先も聞いて」などの指示をその場で追加できます。',
+      'iPhoneの着信をBluetooth基板経由でMacのAIPhoneにつなぎ、OpenAI Realtime APIを使って、相手の回答に合わせてAIが日本語で用件を聞き取ります。',
+      '通話中の文字起こしをMacアプリで確認でき、必要なら「折り返し先も聞いて」などの指示をその場で追加できます。',
       '通話後は履歴からやり取りを確認できるので、担当者が内容を把握してから折り返せます。',
     ],
-    thumbnail: '/products/ai-reception-thumbnail.png',
-    thumbnailWidth: 1306,
-    thumbnailHeight: 740,
+    thumbnail: '/products/aiphone-history-thumbnail.png',
+    thumbnailWidth: 1000,
+    thumbnailHeight: 700,
   },
   {
     id: 'fanport',

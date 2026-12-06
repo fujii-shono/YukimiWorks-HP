@@ -5937,6 +5937,24 @@ html[data-event='sleep-warning'] .pixel-tint-frame::after {
   margin: 0 auto;
 }
 
+.browser-game-stage {
+  width: min(100%, 800px);
+  margin: 0 auto;
+  padding: 12px;
+  background: var(--site-surface-soft);
+  border: 1px solid var(--site-border);
+}
+
+.browser-game-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background: var(--site-surface);
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
 .detail-eyecatch {
   display: block;
   width: min(100%, 320px);

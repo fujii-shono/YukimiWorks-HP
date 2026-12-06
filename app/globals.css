@@ -5945,14 +5945,75 @@ html[data-event='sleep-warning'] .pixel-tint-frame::after {
   border: 1px solid var(--site-border);
 }
 
+.browser-game-player {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  place-items: center;
+}
+
+.browser-game-canvas-shell {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  place-items: center;
+}
+
+.browser-game-expand-button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  place-items: center;
+  color: var(--site-text);
+  font: 24px/1 var(--font-pixel);
+  background: color-mix(in srgb, var(--site-surface) 88%, transparent);
+  border: 1px solid var(--site-border);
+  box-shadow: 2px 2px 0 var(--site-shadow);
+  cursor: pointer;
+}
+
+.browser-game-expand-button:focus-visible {
+  outline: 2px solid var(--site-focus);
+  outline-offset: 2px;
+}
+
+.browser-game-player.is-expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100dvh;
+  padding: 12px;
+  background: rgba(6, 8, 28, 0.96);
+}
+
+.browser-game-player.is-expanded .browser-game-canvas-shell {
+  height: 100%;
+}
+
+.browser-game-player.is-expanded .browser-game-expand-button {
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+}
+
 .browser-game-canvas {
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 16 / 9;
+  margin-inline: auto;
   background: var(--site-surface);
   image-rendering: pixelated;
   image-rendering: crisp-edges;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .detail-eyecatch {

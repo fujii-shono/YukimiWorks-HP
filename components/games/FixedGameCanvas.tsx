@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, type PointerEventHandler } from 'react';
 
 export type GameCanvasViewport = {
   width: number;
@@ -15,22 +15,42 @@ export type GameCanvasViewport = {
   };
 };
 
-type GameCanvasRenderer = (context: CanvasRenderingContext2D, viewport: GameCanvasViewport) => void;
+type GameCanvasRenderer = (
+  context: CanvasRenderingContext2D,
+  viewport: GameCanvasViewport,
+  frameTime: number,
+) => void;
 
 export function FixedGameCanvas({
   logicalWidth,
   logicalHeight,
   ariaLabel,
   render,
+  continuous = false,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
+  onPointerEnter,
+  onPointerLeave,
 }: {
   logicalWidth: number;
   logicalHeight: number;
   ariaLabel: string;
   render: GameCanvasRenderer;
+  continuous?: boolean;
+  onPointerDown?: PointerEventHandler<HTMLCanvasElement>;
+  onPointerMove?: PointerEventHandler<HTMLCanvasElement>;
+  onPointerUp?: PointerEventHandler<HTMLCanvasElement>;
+  onPointerCancel?: PointerEventHandler<HTMLCanvasElement>;
+  onPointerEnter?: PointerEventHandler<HTMLCanvasElement>;
+  onPointerLeave?: PointerEventHandler<HTMLCanvasElement>;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const aspectRatio = logicalWidth / logicalHeight;
+  const viewportFitWidth = `calc(${(aspectRatio * 100).toFixed(4)}dvh - ${(aspectRatio * 48).toFixed(2)}px)`;
 
-  const draw = useCallback(() => {
+  const draw = useCallback((frameTime: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -61,20 +81,34 @@ export function FixedGameCanvas({
         accent: styles.getPropertyValue('--site-accent').trim(),
         border: styles.getPropertyValue('--site-border').trim(),
       },
-    });
+    }, frameTime);
   }, [logicalHeight, logicalWidth, render]);
 
   useEffect(() => {
     let active = true;
+    let animationFrame = 0;
+
+    const redraw = () => draw(performance.now());
     const drawWhenReady = async () => {
       if ('fonts' in document) await document.fonts.ready;
-      if (active) draw();
+      if (!active) return;
+
+      if (continuous) {
+        const animate = (frameTime: number) => {
+          if (!active) return;
+          draw(frameTime);
+          animationFrame = window.requestAnimationFrame(animate);
+        };
+        animationFrame = window.requestAnimationFrame(animate);
+      } else {
+        redraw();
+      }
     };
 
     void drawWhenReady();
-    window.addEventListener('resize', draw);
+    window.addEventListener('resize', redraw);
 
-    const themeObserver = new MutationObserver(draw);
+    const themeObserver = new MutationObserver(redraw);
     themeObserver.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['data-theme', 'data-event'],
@@ -82,10 +116,11 @@ export function FixedGameCanvas({
 
     return () => {
       active = false;
-      window.removeEventListener('resize', draw);
+      window.cancelAnimationFrame(animationFrame);
+      window.removeEventListener('resize', redraw);
       themeObserver.disconnect();
     };
-  }, [draw]);
+  }, [continuous, draw]);
 
   return (
     <canvas
@@ -95,6 +130,17 @@ export function FixedGameCanvas({
       height={logicalHeight}
       role="img"
       aria-label={ariaLabel}
+      style={{
+        aspectRatio: `${logicalWidth} / ${logicalHeight}`,
+        width: `min(100%, ${viewportFitWidth})`,
+        maxWidth: '100%',
+      }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
     />
   );
 }

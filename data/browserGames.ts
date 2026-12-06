@@ -1,4 +1,4 @@
-export type BrowserGameComponentId = 'test-game';
+export type BrowserGameComponentId = 'test-game' | 'snow-breakout';
 
 export type BrowserGame = {
   id: string;
@@ -11,6 +11,15 @@ export type BrowserGame = {
 };
 
 export const browserGames: BrowserGame[] = [
+  {
+    id: 'snow-breakout',
+    title: '雪夜のブロック崩し',
+    description: 'スワイプでバーを動かし、強化ボールを使ってボスを倒すスマートフォン向けのブロック崩しです。',
+    tags: ['Canvas', 'ブロック崩し'],
+    componentId: 'snow-breakout',
+    logicalWidth: 540,
+    logicalHeight: 800,
+  },
   {
     id: 'test-game',
     title: 'テストゲーム',

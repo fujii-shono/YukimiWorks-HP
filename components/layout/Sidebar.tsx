@@ -17,7 +17,7 @@ const navItems = [
   { href: '/circle', label: 'TOP', iconImage: '/icons/default/top.png' },
   { href: '/news', label: 'ニュース', iconImage: '/icons/default/apps.png' },
   { href: '/works', label: '作品', iconImage: '/icons/default/contents.png' },
-  { href: '/games', label: 'ブラウザゲーム', iconImage: '/icons/default/apps.png' },
+  { href: '/games', label: 'ブラウザゲーム', iconImage: '/icons/default/game.png' },
   { href: '/goods', label: 'グッズ', iconImage: '/icons/user/coin.png' },
   { href: '/links', label: 'リンク集', iconImage: '/icons/sweets/contents.png' },
   { href: '/messages', label: 'メッセージ', iconImage: '/icons/default/x.png' },

@@ -9,7 +9,7 @@ export type CircleLatestItem = {
   id: string;
   href: string;
   title: string;
-  image: { src: string; alt: string };
+  image: { src: string; alt: string; pixelated?: boolean };
 };
 
 export function CircleLatestList({ items }: { items: CircleLatestItem[] }) {
@@ -21,7 +21,7 @@ export function CircleLatestList({ items }: { items: CircleLatestItem[] }) {
         {items.map((item) => (
           <Link href={item.href} className="circle-latest-tile" key={item.id}>
             <span className="circle-latest-image-frame">
-              <Image src={item.image.src} alt={item.image.alt} fill sizes="(max-width: 767px) 30vw, 168px" className="circle-latest-image" unoptimized />
+              <Image src={item.image.src} alt={item.image.alt} fill sizes="(max-width: 767px) 30vw, 168px" className={cn('circle-latest-image', item.image.pixelated && 'pixel-image')} unoptimized />
             </span>
             <strong title={item.title}>{item.title}</strong>
           </Link>

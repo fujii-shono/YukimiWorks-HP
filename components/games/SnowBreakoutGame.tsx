@@ -70,7 +70,7 @@ const ASSET_SOURCES: Record<AssetKey, string> = {
 };
 
 type GameAssets = Partial<Record<AssetKey, HTMLImageElement>>;
-type GamePhase = 'countdown' | 'playing' | 'won' | 'lost';
+type GamePhase = 'ready' | 'countdown' | 'playing' | 'won' | 'lost';
 
 type Ball = {
   x: number;
@@ -187,11 +187,11 @@ function createGameState(width: number, height: number, frameTime = 0): GameStat
   const paddleX = (width - PADDLE_WIDTH) / 2;
   const paddleY = height - PADDLE_HEIGHT - 51;
   return {
-    phase: 'countdown',
+    phase: 'ready',
     initialized: frameTime > 0,
     lastFrameTime: frameTime,
     elapsed: 0,
-    countdownUntil: frameTime + 3_000,
+    countdownUntil: 0,
     playerHp: 3,
     bossHp: BOSS_MAX_HP,
     bossHitsSincePaddleReturn: 0,
@@ -373,6 +373,14 @@ function loseBall(state: GameState, frameTime: number) {
   state.countdownUntil = frameTime + 3_000;
 }
 
+function startGame(state: GameState, frameTime: number) {
+  state.phase = 'countdown';
+  state.countdownUntil = frameTime + 3_000;
+  state.lastFrameTime = frameTime;
+  state.paddleSweeps = [];
+  state.paddleContactLocked = false;
+}
+
 function updateBall(state: GameState, viewport: GameCanvasViewport, frameTime: number, deltaTime: number) {
   const ball = state.ball;
   ball.x += ball.velocityX * deltaTime;
@@ -540,13 +548,20 @@ function updateGame(state: GameState, viewport: GameCanvasViewport, frameTime: n
   if (!state.initialized) {
     state.initialized = true;
     state.lastFrameTime = frameTime;
-    state.countdownUntil = frameTime + 3_000;
   }
 
   const deltaTime = Math.min(0.034, Math.max(0, (frameTime - state.lastFrameTime) / 1_000));
   state.lastFrameTime = frameTime;
   state.elapsed += deltaTime;
   updateSnow(state, viewport.width, viewport.height, deltaTime);
+
+  if (state.phase === 'ready') {
+    state.paddleSweeps = [];
+    state.paddleContactLocked = false;
+    state.ball.x = state.paddleX + PADDLE_WIDTH / 2;
+    state.ball.y = state.paddleY - BALL_RADIUS - 5;
+    return;
+  }
 
   if (state.phase === 'countdown') {
     state.paddleSweeps = [];
@@ -760,7 +775,15 @@ function drawStatusText(
   context.textAlign = 'center';
   context.textBaseline = 'middle';
 
-  if (state.phase === 'countdown') {
+  if (state.phase === 'ready') {
+    context.fillStyle = 'rgba(7, 5, 24, 0.7)';
+    context.fillRect(0, 0, viewport.width, viewport.height);
+    context.fillStyle = '#ffffff';
+    context.shadowColor = '#8f73ff';
+    context.shadowBlur = 12;
+    context.font = `28px ${viewport.fontFamily}`;
+    context.fillText('タップ / クリックでスタート', viewport.width / 2, 400);
+  } else if (state.phase === 'countdown') {
     const count = Math.max(1, Math.ceil((state.countdownUntil - frameTime) / 1_000));
     context.fillStyle = '#ffffff';
     context.shadowColor = '#8f73ff';
@@ -775,7 +798,7 @@ function drawStatusText(
     context.fillText(state.phase === 'won' ? 'CLEAR!' : 'GAME OVER', viewport.width / 2, 380);
     context.fillStyle = '#ffffff';
     context.font = `22px ${viewport.fontFamily}`;
-    context.fillText('画面をタップしてリトライ', viewport.width / 2, 430);
+    context.fillText('タップ / クリックでリトライ', viewport.width / 2, 430);
   }
 
   context.restore();
@@ -949,11 +972,15 @@ export function SnowBreakoutGame({ logicalWidth, logicalHeight }: { logicalWidth
   }, []);
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
     const point = getPointerPosition(event, logicalWidth, logicalHeight);
     const frameTime = performance.now();
 
     if (stateRef.current.phase === 'won' || stateRef.current.phase === 'lost') {
       stateRef.current = createGameState(logicalWidth, logicalHeight, frameTime);
+    }
+    if (stateRef.current.phase === 'ready') {
+      startGame(stateRef.current, frameTime);
     }
 
     if (event.pointerType === 'mouse') {

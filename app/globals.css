@@ -6000,7 +6000,8 @@ html[data-event='sleep-warning'] .pixel-tint-frame::after {
 
 .browser-game-player.is-expanded .browser-game-expand-button {
   top: max(12px, env(safe-area-inset-top));
-  right: max(12px, env(safe-area-inset-right));
+  right: auto;
+  left: max(12px, env(safe-area-inset-left));
 }
 
 .browser-game-canvas {

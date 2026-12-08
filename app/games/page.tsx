@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Image from 'next/image';
 import { SiteFrame } from '@/components/layout/SiteFrame';
 import { RetroPanel } from '@/components/panels/RetroPanel';
 import { RestrictedLink as Link } from '@/components/ui/RestrictedLink';
@@ -17,6 +18,14 @@ export default function BrowserGamesPage() {
         <div className="card-grid">
           {browserGames.map((game) => (
             <Link href={`/games/${game.id}`} className="retro-card" key={game.id}>
+              <Image
+                src={game.thumbnail}
+                alt={`${game.title}のサムネイル`}
+                width={640}
+                height={640}
+                className="retro-card-image pixel-image"
+                unoptimized
+              />
               <div className="retro-card-body">
                 <h3>{game.title}</h3>
                 <p>{game.description}</p>

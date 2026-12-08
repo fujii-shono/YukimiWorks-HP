@@ -24,7 +24,7 @@ export async function CircleLatestSections() {
     id: game.id,
     href: `/games/${game.id}`,
     title: game.title,
-    image: { src: '/icons/default/game.png', alt: `${game.title}のアイコン`, pixelated: true },
+    image: { src: game.thumbnail, alt: `${game.title}のサムネイル`, pixelated: true },
   }));
   const latestGoods: CircleLatestItem[] = goods.map((item) => ({
     id: item.id,

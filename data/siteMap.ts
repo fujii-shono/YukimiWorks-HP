@@ -31,7 +31,6 @@ export const staticSiteMapSections: SiteMapSection[] = [
       { href: '/works', label: '作品' },
       { href: '/games', label: 'ブラウザゲーム' },
       { href: '/games/snow-breakout', label: 'サンタ・クレースの挑戦' },
-      { href: '/games/test-game', label: 'テストゲーム' },
       { href: '/goods', label: 'グッズ' },
       { href: '/links', label: 'リンク集' },
       { href: '/messages', label: 'メッセージ' },

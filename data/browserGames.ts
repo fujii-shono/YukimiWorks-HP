@@ -1,10 +1,12 @@
-export type BrowserGameComponentId = 'test-game' | 'snow-breakout';
+export type BrowserGameComponentId = 'snow-breakout';
 
 export type BrowserGame = {
   id: string;
   title: string;
   description: string;
   tags: string[];
+  thumbnail: string;
+  ogImage: string;
   componentId: BrowserGameComponentId;
   logicalWidth: number;
   logicalHeight: number;
@@ -16,18 +18,11 @@ export const browserGames: BrowserGame[] = [
     title: 'サンタ・クレースの挑戦',
     description: 'サンタ・クレースと一緒に遊ぶ、スマートフォン対応のブロック崩しです。',
     tags: ['Canvas', 'ブロック崩し'],
+    thumbnail: '/game-assets/santa-claus-challenge/thumbnail.png',
+    ogImage: '/game-assets/santa-claus-challenge/og-image.png',
     componentId: 'snow-breakout',
     logicalWidth: 540,
     logicalHeight: 800,
-  },
-  {
-    id: 'test-game',
-    title: 'テストゲーム',
-    description: 'Canvasの固定座標とドット文字の描画を確認するためのテストです。',
-    tags: ['Canvas', 'テスト'],
-    componentId: 'test-game',
-    logicalWidth: 640,
-    logicalHeight: 360,
   },
 ];
 

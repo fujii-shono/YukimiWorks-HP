@@ -14,6 +14,17 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
     title: `${game.title}をプレイ | 溶けたアイス`,
     description: game.description,
     alternates: { canonical: `/games/${game.id}` },
+    openGraph: {
+      title: `${game.title} | 溶けたアイス`,
+      description: game.description,
+      images: [{ url: game.ogImage, width: 1200, height: 630, alt: `${game.title}のサムネイル` }],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: `${game.title} | 溶けたアイス`,
+      description: game.description,
+      images: [game.ogImage],
+    },
   };
 }
 

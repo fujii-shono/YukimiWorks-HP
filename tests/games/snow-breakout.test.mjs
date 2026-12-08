@@ -1,20 +1,488 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BOSS_MAX_HP,
+  BOSS_DESPERATION_HP_THRESHOLD,
+  BOSS_ICICLE_INTERVAL,
+  BOSS_MUSIC_STUN_DURATION,
+  BOSS_PHASE_ONE_BLOCK_LAYOUT,
+  BOSS_PHASE_THREE_BLOCK_LAYOUT,
+  BOSS_PHASE_TWO_BLOCK_LAYOUT,
+  ENEMY_HEART_DOWNWARD_REFLECT_CHANCE,
+  SNOW_BREAKOUT_BLOCK_HP,
   SNOW_BREAKOUT_BASE_BALL_SPEED,
   SNOW_BREAKOUT_COUNTERATTACK_SPEED,
+  ROAD_DURATION,
+  ROAD_ENEMY_TOTAL,
+  TUTORIAL_ONE_DIALOGUE_GAP_DURATION,
+  TUTORIAL_ONE_DIALOGUE_MESSAGE_DURATION,
+  TUTORIAL_ONE_BLOCK_LAYOUT,
+  TUTORIAL_ONE_CLEAR_MESSAGE,
+  TUTORIAL_PRESENT_SPEED,
+  TUTORIAL_THREE_SURVIVAL_DURATION,
+  areTutorialEnemiesDefeated,
   circleIntersectsRect,
+  getTutorialOneBossReaction,
+  getBossDamage,
+  getBossDanceRotation,
+  getBossIcicleVolleyVelocities,
+  getClearScreenFadeAlpha,
+  getCountdownFadeAlpha,
+  getBossNotePosition,
+  getNextBossSkill,
+  getNextBossBarrierSkill,
+  getNextBossPostBarrierSkill,
+  forceUpwardPaddleReturnY,
+  getConsecutiveBossHitCount,
+  getHeavyPresentLaunchVelocity,
+  getLoopingBossBlockPosition,
+  getPresentVelocityYAfterGravity,
+  getPresentPaddleReturnVelocity,
+  getBossDownwardReflectionVelocity,
+  getBossDesperationBlockPositions,
+  getEnemySpecialRepeatInterval,
+  canBossUseIcicleDuringSkill,
+  shouldApplyBossLaunchedBallCollision,
+  shouldLockPaddleBelowOwnedBall,
+  getPaddleMinimumY,
+  getPhasePaddleReturnPosition,
+  shouldForceBallBelowBarrier,
+  getBossPhase,
+  getBallSpeedAfterPaddleReturn,
+  getTutorialOneBossReturnVelocity,
+  getTutorialTwoBossReaction,
+  getTutorialOneDialogue,
+  getTutorialTwoShotVelocities,
+  getTutorialCompleteSnowSpeedMultiplier,
+  getTutorialPresentLaunchVelocity,
+  getRoadEnemySpawnAt,
+  getRoadOpeningEnemyPositions,
+  getRoadProgress,
+  getRoadRemainingSeconds,
+  getRoadSpecialAttackChance,
+  getRoadTripleShotVelocities,
+  getRandomDownwardVelocity,
+  getReflectedMagicBlockDamage,
+  getReflectedProjectileDamage,
+  getSlowedPaddlePosition,
+  hasCompletedTutorialThreeSurvival,
+  getEaseOutCubicProgress,
+  getEaseInCubicProgress,
+  getBossDefeatTiltRadians,
+  getBossPhaseThreeOpeningStep,
+  getFloatingBallTakePosition,
   getSnowBreakoutDamage,
   getHorizontalCapsuleCollision,
   getPaddleDeltaTarget,
   getPaddleFollowTarget,
+  getPaddleSlidingTarget,
   getSweptHorizontalCapsuleCollision,
   isStrictPaddleCenterHit,
+  isPaddleGoldenHit,
+  shouldReflectHeartBallDownward,
+  shouldReflectMagicProjectileAtPaddle,
+  shouldPresentCollideWithTargets,
+  shouldFadeBossCombatantsForSkill,
+  shouldThrowHeldBallWhenPresentStarts,
+  shouldRestoreBossDanceRotation,
+  shouldPreserveBossEnemyAtPhaseChange,
+  shouldPreserveBossEnemiesForPhase,
+  shouldCommitProjectileUpdate,
+  shouldUseEnemySpecialAttack,
+  shouldTriggerEnemySpecialAttack,
+  shouldStartBossDesperation,
+  isTutorialOneComplete,
   reduceSnowBreakoutPlayerHp,
   resolvePaddleReturnVelocity,
+  rotateVector,
   shouldTriggerBossCounterattack,
   shouldKeepGoldenBall,
 } from '../../lib/games/snowBreakout.ts';
+
+test('ボスHP100は2/3と1/3の閾値で3段階へ移る', () => {
+  assert.equal(BOSS_MAX_HP, 100);
+  assert.equal(getBossPhase(100), 1);
+  assert.equal(getBossPhase(66), 2);
+  assert.equal(getBossPhase(33), 3);
+});
+
+test('ボスへのダメージは魔法弾0.5・ハート1・強化ハート2', () => {
+  assert.equal(getBossDamage('magic'), 0.5);
+  assert.equal(getBossDamage('heart'), 1);
+  assert.equal(getBossDamage('golden'), 2);
+});
+
+test('ボスフェーズ変更時は出現完了済みを含む敵を次へ保持しない', () => {
+  assert.equal(shouldPreserveBossEnemiesForPhase(2), false);
+  assert.equal(shouldPreserveBossEnemiesForPhase(3), false);
+  assert.equal(shouldPreserveBossEnemyAtPhaseChange(2, true), false);
+  assert.equal(shouldPreserveBossEnemyAtPhaseChange(2, false), false);
+  assert.equal(shouldPreserveBossEnemyAtPhaseChange(3, true), false);
+});
+
+test('フェーズ切り替え後は切り替え前の弾更新結果を復元しない', () => {
+  assert.equal(shouldCommitProjectileUpdate(4, 4), true);
+  assert.equal(shouldCommitProjectileUpdate(4, 5), false);
+});
+
+test('フェーズ切り替え時のバーは現在位置から初期位置へ滑らかに戻る', () => {
+  const halfway = getPhasePaddleReturnPosition(20, 100, 214, 729, 600, 1_200);
+  const completed = getPhasePaddleReturnPosition(20, 100, 214, 729, 1_200, 1_200);
+  assert.ok(halfway.x > 20 && halfway.x < 214);
+  assert.ok(halfway.y > 100 && halfway.y < 729);
+  assert.equal(halfway.complete, false);
+  assert.deepEqual(completed, { x: 214, y: 729, complete: true });
+});
+
+test('ボス各段階のブロック配置は指定された9個と10個を持つ', () => {
+  assert.equal(BOSS_PHASE_ONE_BLOCK_LAYOUT.length, 9);
+  assert.equal(BOSS_PHASE_TWO_BLOCK_LAYOUT.length, 9);
+  assert.equal(BOSS_PHASE_THREE_BLOCK_LAYOUT.length, 10);
+  assert.equal(BOSS_PHASE_THREE_BLOCK_LAYOUT.filter((block) => block.kind === 'star').length, 3);
+});
+
+test('特殊攻撃は予告済みの攻撃タイミングだけで使用できる', () => {
+  assert.equal(shouldUseEnemySpecialAttack(true, true), true);
+  assert.equal(shouldUseEnemySpecialAttack(true, false), false);
+  assert.equal(shouldUseEnemySpecialAttack(false, true), false);
+});
+
+test('特殊攻撃の確率は各攻撃タイミングで再抽選できる', () => {
+  assert.equal(shouldTriggerEnemySpecialAttack(0.29, 0.3), true);
+  assert.equal(shouldTriggerEnemySpecialAttack(0.3, 0.3), false);
+  assert.equal(shouldTriggerEnemySpecialAttack(0.99, 1), true);
+});
+
+test('雑魚敵は30%の確率境界でハートボールを下へ返す', () => {
+  assert.equal(ENEMY_HEART_DOWNWARD_REFLECT_CHANCE, 0.3);
+  assert.equal(shouldReflectHeartBallDownward(0.2999), true);
+  assert.equal(shouldReflectHeartBallDownward(0.3), false);
+});
+
+test('ボスのつららは9秒間隔で、踊りは12秒で一周する', () => {
+  assert.equal(BOSS_ICICLE_INTERVAL, 9_000);
+  assert.equal(getBossDanceRotation(0), 0);
+  assert.ok(Math.abs(getBossDanceRotation(12_000) - Math.PI * 2) < 0.0001);
+});
+
+test('ミスで回転状態をリセットしても踊り攻撃中なら復元する', () => {
+  assert.equal(shouldRestoreBossDanceRotation('dance', 5_000, 2_000, 0, 0), true);
+  assert.equal(shouldRestoreBossDanceRotation('dance', 1_999, 2_000, 0, 0), false);
+  assert.equal(shouldRestoreBossDanceRotation('dance', 5_000, 2_000, 2_000, 14_000), false);
+  assert.equal(shouldRestoreBossDanceRotation('music', 5_000, 2_000, 0, 0), false);
+});
+
+test('音符攻撃の麻痺は0.3秒', () => {
+  assert.equal(BOSS_MUSIC_STUN_DURATION, 300);
+});
+
+test('音符はボスから下向きへ進みつつ左右に大きく湾曲する', () => {
+  const angle = Math.PI / 2;
+  const start = getBossNotePosition(270, 150, angle, true, 0);
+  const curvedRight = getBossNotePosition(270, 150, angle, true, 500);
+  const curvedLeft = getBossNotePosition(270, 150, angle, false, 500);
+  const later = getBossNotePosition(270, 150, angle, true, 1_000);
+  assert.deepEqual(start, { x: 270, y: 150, radius: 0 });
+  assert.ok(later.radius > start.radius);
+  assert.ok(later.y > start.y);
+  assert.ok(curvedRight.x < 270);
+  assert.ok(curvedLeft.x > 270);
+});
+
+test('ボスの行動はフェーズごとに指定順で進む', () => {
+  assert.equal(getNextBossSkill(2, 'present'), 'wait');
+  assert.equal(getNextBossSkill(2, 'wait'), 'snow');
+  assert.equal(getNextBossSkill(2, 'snow'), 'music');
+  assert.equal(getNextBossSkill(2, 'music'), 'none');
+  assert.equal(getNextBossSkill(3, 'wait'), 'dance');
+  assert.equal(getNextBossSkill(3, 'dance'), 'heavy-present');
+  assert.equal(getNextBossSkill(3, 'heavy-present'), 'snow');
+  assert.equal(getNextBossSkill(3, 'snow'), 'music');
+  assert.equal(getNextBossSkill(3, 'music'), 'heavy-present');
+});
+
+test('障壁中は3方向つらら・踊り・上方つららを循環する', () => {
+  assert.equal(getNextBossBarrierSkill('icicle-volley'), 'dance');
+  assert.equal(getNextBossBarrierSkill('dance'), 'falling-icicle');
+  assert.equal(getNextBossBarrierSkill('falling-icicle'), 'icicle-volley');
+});
+
+test('フェーズ3はブロック、障壁の出現完了後に返球可能になる', () => {
+  assert.equal(getBossPhaseThreeOpeningStep(1_100, 1_000, 0, 260), 'blocks-spawning');
+  assert.equal(getBossPhaseThreeOpeningStep(1_260, 1_000, 0, 260), 'start-barrier');
+  assert.equal(getBossPhaseThreeOpeningStep(1_400, 1_000, 1_260, 260), 'barrier-spawning');
+  assert.equal(getBossPhaseThreeOpeningStep(1_520, 1_000, 1_260, 260), 'ready-to-throw');
+});
+
+test('障壁解除後は重いプレゼント・音符・粉雪・つららを固定順で循環する', () => {
+  assert.equal(getNextBossPostBarrierSkill('barrier-break'), 'heavy-present');
+  assert.equal(getNextBossPostBarrierSkill('heavy-present'), 'music');
+  assert.equal(getNextBossPostBarrierSkill('music'), 'snow');
+  assert.equal(getNextBossPostBarrierSkill('snow'), 'icicle-volley');
+  assert.equal(getNextBossPostBarrierSkill('icicle-volley'), 'heavy-present');
+});
+
+test('HP15%以下で終盤の循環ブロック演出を1回だけ開始する', () => {
+  assert.equal(BOSS_DESPERATION_HP_THRESHOLD, 15);
+  assert.equal(shouldStartBossDesperation(16, false), false);
+  assert.equal(shouldStartBossDesperation(15, false), true);
+  assert.equal(shouldStartBossDesperation(14, true), false);
+});
+
+test('終盤の紫ブロックは右端を越えた次の周回で画面外の左端へ戻る', () => {
+  assert.deepEqual(getLoopingBossBlockPosition(100, 20, 540, 504), {
+    x: 120,
+    wrapped: false,
+  });
+  assert.deepEqual(getLoopingBossBlockPosition(530, 20, 540, 672), {
+    x: -122,
+    wrapped: true,
+  });
+});
+
+test('終盤ブロックは画面内で v・空・v・空・v の間隔になる', () => {
+  assert.deepEqual(getBossDesperationBlockPositions(84), [-168, 0, 168, 336]);
+});
+
+test('重力加速はプレゼント専用の更新関数でのみ行う', () => {
+  assert.equal(getPresentVelocityYAfterGravity(-200, 300, 0.5), -50);
+  assert.equal(getPresentVelocityYAfterGravity(-200, 0, 0.5), -200);
+});
+
+test('踊り中のバー反射は弾を下向きに返さない', () => {
+  assert.equal(forceUpwardPaddleReturnY(240, true), -240);
+  assert.equal(forceUpwardPaddleReturnY(-240, true), -240);
+  assert.equal(forceUpwardPaddleReturnY(240, false), 240);
+});
+
+test('つららはプレゼント・粉雪・音符・踊り攻撃と併用しない', () => {
+  assert.equal(canBossUseIcicleDuringSkill('present'), false);
+  assert.equal(canBossUseIcicleDuringSkill('heavy-present'), false);
+  assert.equal(canBossUseIcicleDuringSkill('music'), false);
+  assert.equal(canBossUseIcicleDuringSkill('dance'), false);
+  assert.equal(canBossUseIcicleDuringSkill('snow'), false);
+});
+
+test('敵の特殊攻撃再使用は長い間隔を空け、ストッキングをさらに遅くする', () => {
+  assert.equal(getEnemySpecialRepeatInterval('gingerbread'), 5_000);
+  assert.equal(getEnemySpecialRepeatInterval('stocking'), 7_000);
+});
+
+test('ボスが投げたハートボールはバーで返されるまで衝突判定を持たない', () => {
+  assert.equal(shouldApplyBossLaunchedBallCollision(true), false);
+  assert.equal(shouldApplyBossLaunchedBallCollision(false), true);
+});
+
+test('所有ボールによるバー下限はブロックが残る下向き返球時だけ使う', () => {
+  assert.equal(shouldLockPaddleBelowOwnedBall(true, 300), true);
+  assert.equal(shouldLockPaddleBelowOwnedBall(false, 300), false);
+  assert.equal(shouldLockPaddleBelowOwnedBall(true, -300), false);
+});
+
+test('ボスの加速返球はバーで打ち返した時点で通常速度へ戻る', () => {
+  assert.equal(getBallSpeedAfterPaddleReturn(true, 714), SNOW_BREAKOUT_BASE_BALL_SPEED);
+  assert.equal(getBallSpeedAfterPaddleReturn(false, 540), 540);
+});
+
+test('黄色い小型魔法弾は友好弾化後も接触ロック解除ごとに再反射できる', () => {
+  assert.equal(shouldReflectMagicProjectileAtPaddle(false), true);
+  assert.equal(shouldReflectMagicProjectileAtPaddle(true), false);
+});
+
+test('180度回転したバーのローカル下面法線は画面上方を向く', () => {
+  const normal = rotateVector(0, 1, Math.PI);
+  assert.ok(Math.abs(normal.x) < 0.0001);
+  assert.ok(normal.y < -0.9999);
+});
+
+test('プレゼントはバーで返されるまで攻撃対象と衝突しない', () => {
+  assert.equal(shouldPresentCollideWithTargets(false), false);
+  assert.equal(shouldPresentCollideWithTargets(true), true);
+});
+
+test('重いプレゼントは循環中も攻撃開始時にハートボールを返す', () => {
+  assert.equal(shouldThrowHeldBallWhenPresentStarts('heavy-present'), true);
+  assert.equal(shouldThrowHeldBallWhenPresentStarts('present'), false);
+});
+
+test('通常・重いプレゼントは開始時に残存敵と黄色反射弾を共通フェードへ移す', () => {
+  assert.equal(shouldFadeBossCombatantsForSkill('present'), true);
+  assert.equal(shouldFadeBossCombatantsForSkill('heavy-present'), true);
+  assert.equal(shouldFadeBossCombatantsForSkill('music'), false);
+});
+
+test('バーの上限は生存ブロックの最下端で、全破壊後は行制約を解除する', () => {
+  const boss = { x: 110, y: -36, width: 320, height: 320 };
+  const blocks = [
+    { x: 100, y: 320, width: 84, height: 42 },
+    { x: 100, y: 380, width: 84, height: 42 },
+  ];
+  assert.equal(getPaddleMinimumY(boss, blocks), 422);
+  assert.equal(getPaddleMinimumY(boss, []), 0);
+  assert.equal(getPaddleMinimumY(boss, blocks, 510), 510);
+});
+
+test('障壁内または障壁より上へ入ったボールは必ず下側へ回収する', () => {
+  assert.equal(shouldForceBallBelowBarrier(350, 30, 286, 34), true);
+  assert.equal(shouldForceBallBelowBarrier(200, 30, 286, 34), true);
+  assert.equal(shouldForceBallBelowBarrier(351, 30, 286, 34), false);
+});
+
+test('重いプレゼントは方向が違っても初速のエネルギー量を一定に保つ', () => {
+  const upward = getHeavyPresentLaunchVelocity(0, 390);
+  const sideways = getHeavyPresentLaunchVelocity(340, 390);
+  const repeated = getHeavyPresentLaunchVelocity(340, 390);
+  assert.ok(Math.abs(Math.hypot(upward.x, upward.y) - 390) < 0.0001);
+  assert.ok(Math.abs(Math.hypot(sideways.x, sideways.y) - 390) < 0.0001);
+  assert.ok(Math.abs(sideways.y) < Math.abs(upward.y));
+  assert.deepEqual(sideways, repeated);
+  assert.ok(sideways.y <= -280);
+});
+
+test('通常プレゼントはバーで何度返しても速度が増えない', () => {
+  const first = getPresentPaddleReturnVelocity(180, TUTORIAL_PRESENT_SPEED, 260);
+  const second = getPresentPaddleReturnVelocity(first.x + 220, TUTORIAL_PRESENT_SPEED, 260);
+  assert.ok(Math.abs(Math.hypot(first.x, first.y) - TUTORIAL_PRESENT_SPEED) < 0.0001);
+  assert.ok(Math.abs(Math.hypot(second.x, second.y) - TUTORIAL_PRESENT_SPEED) < 0.0001);
+  assert.ok(first.y <= -260);
+  assert.ok(second.y <= -260);
+});
+
+test('CLEAR画面は退場後にゆっくりフェードインする', () => {
+  assert.equal(getClearScreenFadeAlpha(0), 0);
+  assert.equal(getClearScreenFadeAlpha(800), 0.5);
+  assert.equal(getClearScreenFadeAlpha(1_600), 1);
+});
+
+test('カウントダウンの暗転と文字は開始時にフェードインする', () => {
+  assert.equal(getCountdownFadeAlpha(1_000, 4_000), 0);
+  assert.equal(getCountdownFadeAlpha(1_250, 4_000), 0.5);
+  assert.equal(getCountdownFadeAlpha(1_500, 4_000), 1);
+});
+
+test('ボスの短間隔連続ヒットは間隔が空いたらカウントをリセットする', () => {
+  assert.equal(getConsecutiveBossHitCount(1, 1_000, 3_500, 2_500), 2);
+  assert.equal(getConsecutiveBossHitCount(2, 1_000, 3_501, 2_500), 1);
+});
+
+test('連続ヒット反射は少し加速した赤ボールを左右の斜め下へ返す', () => {
+  const speed = SNOW_BREAKOUT_BASE_BALL_SPEED * 1.18;
+  const left = getBossDownwardReflectionVelocity(0.25, 0, speed);
+  const right = getBossDownwardReflectionVelocity(0.75, 1, speed);
+  assert.ok(left.x < 0 && right.x > 0);
+  assert.ok(left.y > 0 && right.y > 0);
+  assert.ok(Math.abs(Math.hypot(left.x, left.y) - speed) < 0.0001);
+  assert.ok(Math.abs(Math.hypot(right.x, right.y) - speed) < 0.0001);
+});
+
+test('チュートリアル1の会話は台詞間に無表示時間を挟んで完了する', () => {
+  assert.deepEqual(getTutorialOneDialogue(0), {
+    message: 'わたしサンタ・クレース！',
+    complete: false,
+  });
+  assert.deepEqual(getTutorialOneDialogue(TUTORIAL_ONE_DIALOGUE_MESSAGE_DURATION), {
+    message: null,
+    complete: false,
+  });
+  assert.deepEqual(
+    getTutorialOneDialogue(TUTORIAL_ONE_DIALOGUE_MESSAGE_DURATION + TUTORIAL_ONE_DIALOGUE_GAP_DURATION),
+    { message: '一緒に遊びましょ♪', complete: false },
+  );
+  assert.deepEqual(
+    getTutorialOneDialogue((TUTORIAL_ONE_DIALOGUE_MESSAGE_DURATION + TUTORIAL_ONE_DIALOGUE_GAP_DURATION) * 2),
+    { message: 'ボールを弾いてブロックを崩してね！', complete: false },
+  );
+  assert.deepEqual(
+    getTutorialOneDialogue((TUTORIAL_ONE_DIALOGUE_MESSAGE_DURATION + TUTORIAL_ONE_DIALOGUE_GAP_DURATION) * 3),
+    { message: null, complete: true },
+  );
+});
+
+test('チュートリアル1はピンクブロック5個を横一列に配置する', () => {
+  assert.equal(TUTORIAL_ONE_BLOCK_LAYOUT.length, 5);
+  assert.ok(TUTORIAL_ONE_BLOCK_LAYOUT.every((block) => block.kind === 'pink' && block.y === 324));
+  assert.ok(TUTORIAL_ONE_BLOCK_LAYOUT[0].x >= 0);
+  assert.ok(TUTORIAL_ONE_BLOCK_LAYOUT.at(-1).x + TUTORIAL_ONE_BLOCK_LAYOUT.at(-1).width <= 540);
+});
+
+test('チュートリアル1は配置済みブロックをすべて破壊したときだけ完了する', () => {
+  assert.equal(isTutorialOneComplete([]), false);
+  assert.equal(isTutorialOneComplete([{ alive: false }, { alive: true }]), false);
+  assert.equal(isTutorialOneComplete([{ alive: false }, { alive: false }]), true);
+  assert.equal(TUTORIAL_ONE_CLEAR_MESSAGE, 'うまいうまい！');
+});
+
+test('ボスへの5回目と15回目の命中でチュートリアル用の反応を返す', () => {
+  assert.equal(getTutorialOneBossReaction(4), null);
+  assert.deepEqual(getTutorialOneBossReaction(5), {
+    message: 'ブロックを壊してね？',
+    completesTutorial: false,
+  });
+  assert.equal(getTutorialOneBossReaction(14), null);
+  assert.deepEqual(getTutorialOneBossReaction(15), {
+    message: '痛いって〜！',
+    completesTutorial: true,
+  });
+});
+
+test('チュートリアル2はボスへの10回目と30回目の反射弾で警告と強制終了を返す', () => {
+  assert.deepEqual(getTutorialTwoBossReaction(10), {
+    message: '敵を倒してね？',
+    completesTutorial: false,
+  });
+  assert.equal(getTutorialTwoBossReaction(29), null);
+  assert.deepEqual(getTutorialTwoBossReaction(30), {
+    message: '痛いって〜！',
+    completesTutorial: true,
+  });
+});
+
+test('チュートリアル1のボス反射は速度を変えず必ず下向きに返す', () => {
+  const incomingSpeed = Math.hypot(400, -100);
+  const returned = getTutorialOneBossReturnVelocity(400, -100);
+  assert.ok(returned.y > 0);
+  assert.ok(Math.abs(Math.hypot(returned.x, returned.y) - incomingSpeed) < 0.0001);
+});
+
+test('敵の出現移動は終端ほど変化が小さくease-outする', () => {
+  const firstHalf = getEaseOutCubicProgress(0.5);
+  assert.ok(firstHalf > 0.5);
+  assert.equal(getEaseOutCubicProgress(0), 0);
+  assert.equal(getEaseOutCubicProgress(1), 1);
+});
+
+test('キャラクター退場は最初ゆっくりで後半ほど加速する', () => {
+  const firstHalf = getEaseInCubicProgress(0.5);
+  assert.ok(firstHalf < 0.5);
+  assert.equal(getEaseInCubicProgress(0), 0);
+  assert.equal(getEaseInCubicProgress(1), 1);
+});
+
+test('ボス撃破後の傾きは待機後に右方向へゆっくり完了する', () => {
+  const maximum = Math.PI / 24;
+  assert.equal(getBossDefeatTiltRadians(1_799, 1_800, 1_000, maximum), 0);
+  const middle = getBossDefeatTiltRadians(2_300, 1_800, 1_000, maximum);
+  assert.ok(middle > 0 && middle < maximum);
+  assert.equal(getBossDefeatTiltRadians(2_800, 1_800, 1_000, maximum), maximum);
+});
+
+test('ボールの取り上げは現在地から浮遊してボス側へ到達する', () => {
+  const start = getFloatingBallTakePosition(100, 600, 210, 160, 0, 1_200);
+  const middle = getFloatingBallTakePosition(100, 600, 210, 160, 600, 1_200);
+  const end = getFloatingBallTakePosition(100, 600, 210, 160, 1_200, 1_200);
+  assert.deepEqual(start, { x: 100, y: 600, complete: false });
+  assert.ok(middle.x > start.x);
+  assert.ok(middle.y < start.y);
+  assert.equal(end.x, 210);
+  assert.ok(Math.abs(end.y - (160 + Math.sin(1_200 / 430) * 5)) < 0.0001);
+  assert.equal(end.complete, true);
+});
+
+test('チュートリアル2の敵がすべて消えたときだけ全滅とする', () => {
+  assert.equal(areTutorialEnemiesDefeated([]), false);
+  assert.equal(areTutorialEnemiesDefeated([{ gone: true }, { gone: false }]), false);
+  assert.equal(areTutorialEnemiesDefeated([{ gone: true }, { gone: true }]), true);
+});
 
 test('通常速度は420でボス反撃はその1.5倍になる', () => {
   assert.equal(SNOW_BREAKOUT_BASE_BALL_SPEED, 420);
@@ -22,14 +490,137 @@ test('通常速度は420でボス反撃はその1.5倍になる', () => {
 });
 
 test('通常ボールは通常ブロックに1ダメージを与える', () => {
+  assert.equal(SNOW_BREAKOUT_BLOCK_HP.pink, 1);
   assert.equal(getSnowBreakoutDamage('pink', false), 1);
   assert.equal(getSnowBreakoutDamage('gold', false), 1);
   assert.equal(getSnowBreakoutDamage('violet', false), 1);
 });
 
-test('星ブロックは強化ボールだけが破壊できる', () => {
-  assert.equal(getSnowBreakoutDamage('star', false), 0);
-  assert.equal(getSnowBreakoutDamage('star', true), 1);
+test('打ち返した小型魔法弾は通常ハートの半分のブロックダメージを与える', () => {
+  assert.equal(getReflectedMagicBlockDamage('pink'), 0.5);
+  assert.equal(getReflectedMagicBlockDamage('gold'), 0.5);
+  assert.equal(getReflectedMagicBlockDamage('violet'), 0.5);
+  assert.equal(getReflectedMagicBlockDamage('star'), 0.5);
+});
+
+test('反射弾は対象によらず基本ハートダメージの半分を与える', () => {
+  assert.equal(getReflectedProjectileDamage(1), 0.5);
+  assert.equal(getReflectedProjectileDamage(2), 1);
+  assert.equal(getBossDamage('magic'), getReflectedProjectileDamage(getBossDamage('heart')));
+});
+
+test('チュートリアル2の白い魔法弾は角度を分けた2発を同時に作る', () => {
+  const velocities = getTutorialTwoShotVelocities(0, 100, 280);
+  assert.equal(velocities.length, 2);
+  assert.notEqual(velocities[0].x, velocities[1].x);
+  assert.ok(velocities.every((velocity) => Math.abs(Math.hypot(velocity.x, velocity.y) - 280) < 0.0001));
+});
+
+test('チュートリアル3は6秒経過後に耐久完了とする', () => {
+  assert.equal(TUTORIAL_THREE_SURVIVAL_DURATION, 6_000);
+  assert.equal(hasCompletedTutorialThreeSurvival(5_999), false);
+  assert.equal(hasCompletedTutorialThreeSurvival(6_000), true);
+});
+
+test('プレゼントはランダムな横成分を持ちつつ必ず下向きへ射出する', () => {
+  const left = getTutorialPresentLaunchVelocity(0, TUTORIAL_PRESENT_SPEED, 0.2);
+  const right = getTutorialPresentLaunchVelocity(1, TUTORIAL_PRESENT_SPEED, 0.8);
+  assert.ok(left.x < 0);
+  assert.ok(right.x > 0);
+  assert.ok(left.y > 0 && right.y > 0);
+  assert.notEqual(left.y, right.y);
+  assert.ok(Math.abs(left.x) > left.y);
+  assert.ok(Math.abs(right.x) > right.y);
+  assert.ok(Math.abs(Math.hypot(left.x, left.y) - TUTORIAL_PRESENT_SPEED) < 0.0001);
+  assert.ok(Math.abs(Math.hypot(right.x, right.y) - TUTORIAL_PRESENT_SPEED) < 0.0001);
+});
+
+test('チュートリアル完了後の粉雪は後半ほど大きく加速する', () => {
+  assert.equal(getTutorialCompleteSnowSpeedMultiplier(0), 1);
+  assert.equal(getTutorialCompleteSnowSpeedMultiplier(750), 2.25);
+  assert.equal(getTutorialCompleteSnowSpeedMultiplier(1_500), 6);
+});
+
+test('道中は60秒で進行し特殊攻撃率が30%から80%へ上がる', () => {
+  assert.equal(ROAD_DURATION, 60_000);
+  assert.equal(getRoadProgress(0), 0);
+  assert.equal(getRoadProgress(30_000), 0.5);
+  assert.equal(getRoadProgress(60_000), 1);
+  assert.equal(getRoadRemainingSeconds(0), 60);
+  assert.equal(getRoadRemainingSeconds(59_001), 1);
+  assert.equal(getRoadRemainingSeconds(60_000), 0);
+  assert.equal(getRoadSpecialAttackChance(0), 0.3);
+  assert.equal(getRoadSpecialAttackChance(60_000), 0.8);
+});
+
+test('道中開始時は左右のチュートリアル敵を同じ位置で引き継ぐ', () => {
+  assert.deepEqual(getRoadOpeningEnemyPositions([
+    { targetX: 82, targetY: 320, gone: false },
+    { targetX: 458, targetY: 320, gone: false },
+  ]), [
+    { x: 82, y: 320 },
+    { x: 458, y: 320 },
+  ]);
+});
+
+test('道中の敵26体は最終秒まで終盤ほど短い間隔で出現する', () => {
+  assert.equal(ROAD_ENEMY_TOTAL, 26);
+  assert.equal(getRoadEnemySpawnAt(0), 0);
+  assert.equal(getRoadEnemySpawnAt(1), 0);
+  assert.equal(getRoadEnemySpawnAt(2), 1_500);
+  assert.ok(getRoadEnemySpawnAt(ROAD_ENEMY_TOTAL - 1) < ROAD_DURATION);
+  const spawnIntervals = Array.from(
+    { length: ROAD_ENEMY_TOTAL - 3 },
+    (_, offset) => getRoadEnemySpawnAt(offset + 3) - getRoadEnemySpawnAt(offset + 2),
+  );
+  const earlyGap = getRoadEnemySpawnAt(3) - getRoadEnemySpawnAt(2);
+  const lateGap = getRoadEnemySpawnAt(ROAD_ENEMY_TOTAL - 1)
+    - getRoadEnemySpawnAt(ROAD_ENEMY_TOTAL - 2);
+  assert.ok(spawnIntervals.every((interval) => interval <= 3_400));
+  assert.ok(lateGap < earlyGap);
+  assert.ok(getRoadEnemySpawnAt(ROAD_ENEMY_TOTAL - 1) >= ROAD_DURATION - 1_000);
+});
+
+test('ストッキングのつららは360度を3等分した方向へ飛ぶ', () => {
+  const velocities = getRoadTripleShotVelocities(Math.PI / 2, 180);
+  assert.equal(velocities.length, 3);
+  const angles = velocities.map((velocity) => Math.atan2(velocity.y, velocity.x));
+  const normalizedGaps = [
+    angles[1] - angles[0],
+    angles[2] - angles[1],
+  ].map((gap) => (gap + Math.PI * 2) % (Math.PI * 2));
+  assert.ok(normalizedGaps.every((gap) => Math.abs(gap - Math.PI * 2 / 3) < 0.0001));
+});
+
+test('ボスの3方向つららは下側へ角度を開けて飛ぶ', () => {
+  const velocities = getBossIcicleVolleyVelocities(0.5, 190);
+  assert.equal(velocities.length, 3);
+  assert.ok(velocities.every((velocity) => velocity.y > 0));
+  assert.ok(velocities.every((velocity) => Math.abs(Math.hypot(velocity.x, velocity.y) - 190) < 0.0001));
+  const angles = velocities.map((velocity) => Math.atan2(velocity.y, velocity.x));
+  assert.ok(Math.abs(angles[1] - angles[0] - Math.PI / 4) < 0.0001);
+  assert.ok(Math.abs(angles[2] - angles[1] - Math.PI / 4) < 0.0001);
+  assert.ok(Math.abs(angles[1] - Math.PI / 2) < 0.0001);
+});
+
+test('雪結晶はバーの位置に依存せず必ず下側のランダム方向へ飛ぶ', () => {
+  assert.deepEqual(getRandomDownwardVelocity(0, 190), { x: 190, y: 0 });
+  const straightDown = getRandomDownwardVelocity(0.5, 190);
+  assert.ok(Math.abs(straightDown.x) < 0.0001);
+  assert.ok(Math.abs(straightDown.y - 190) < 0.0001);
+  const downLeft = getRandomDownwardVelocity(0.75, 190);
+  assert.ok(downLeft.x < 0);
+  assert.ok(downLeft.y > 0);
+});
+
+test('鈍足中のバーは目標へ瞬間移動せず最大速度までしか進まない', () => {
+  assert.deepEqual(getSlowedPaddlePosition(0, 0, 300, 0, 500), { x: 90, y: 0 });
+  assert.deepEqual(getSlowedPaddlePosition(0, 0, 30, 40, 1_000), { x: 30, y: 40 });
+});
+
+test('星ブロックは通常攻撃10回分または強化ボール1回分で星が剥がれる', () => {
+  assert.equal(getSnowBreakoutDamage('star', false), 1);
+  assert.equal(getSnowBreakoutDamage('star', true), 10);
 });
 
 test('強化ボールは通常ブロックに2ダメージを与える', () => {
@@ -43,6 +634,18 @@ test('バーは有効なポインター位置へ完全追従し、画面外と�
   assert.deepEqual(getPaddleFollowTarget(270, 700, 540, 800, 112, 20, blocks), { x: 214, y: 690 });
   assert.equal(getPaddleFollowTarget(20, 700, 540, 800, 112, 20, blocks), null);
   assert.equal(getPaddleFollowTarget(240, 220, 540, 800, 112, 20, blocks), null);
+});
+
+test('追従先が禁止領域でも現在の高さで安全な横方向へは滑る', () => {
+  const blocks = [{ x: 200, y: 200, width: 84, height: 42 }];
+  assert.deepEqual(
+    getPaddleSlidingTarget(214, 690, 260, 220, 540, 800, 112, 20, blocks),
+    { x: 204, y: 690 },
+  );
+  assert.deepEqual(
+    getPaddleDeltaTarget(214, 690, -10, -480, 540, 800, 112, 20, blocks),
+    { x: 204, y: 690 },
+  );
 });
 
 test('スマートフォン操作は指の絶対位置ではなく移動量だけをバーへ加える', () => {
@@ -136,10 +739,10 @@ test('前へ押し出した場合は命中位置にかかわらずバーの移�
   assert.equal(outside.y, center.y);
 });
 
-test('強化判定はバー中央の6論理px幅だけを対象にする', () => {
+test('強化判定はバー中央の10論理px幅を対象にする', () => {
   assert.equal(isStrictPaddleCenterHit(270, 214, 112), true);
-  assert.equal(isStrictPaddleCenterHit(267, 214, 112), true);
-  assert.equal(isStrictPaddleCenterHit(266.9, 214, 112), false);
+  assert.equal(isStrictPaddleCenterHit(265, 214, 112), true);
+  assert.equal(isStrictPaddleCenterHit(264.9, 214, 112), false);
 
   const centerReturn = resolvePaddleReturnVelocity({
     ballVelocityX: 0,
@@ -152,6 +755,13 @@ test('強化判定はバー中央の6論理px幅だけを対象にする', () =>
   });
   assert.ok(centerReturn);
   assert.equal(centerReturn.golden, true);
+});
+
+test('回転中もバーのローカル上面中央へ当たれば強化判定になる', () => {
+  const paddle = { x: 214, y: 700, width: 112, height: 20 };
+  assert.equal(isPaddleGoldenHit(270, 698, paddle), true);
+  assert.equal(isPaddleGoldenHit(270, 712, paddle), false);
+  assert.equal(isPaddleGoldenHit(264.9, 698, paddle), false);
 });
 
 test('バーの後ろ側から当たったボールも前側へ飛ばす', () => {

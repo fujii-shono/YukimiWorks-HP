@@ -13,8 +13,8 @@ export type BrowserGame = {
 export const browserGames: BrowserGame[] = [
   {
     id: 'snow-breakout',
-    title: '雪夜のブロック崩し',
-    description: 'スワイプでバーを動かし、強化ボールを使ってボスを倒すスマートフォン向けのブロック崩しです。',
+    title: 'サンタ・クレースの挑戦',
+    description: 'サンタ・クレースと一緒に遊ぶ、スマートフォン対応のブロック崩しです。',
     tags: ['Canvas', 'ブロック崩し'],
     componentId: 'snow-breakout',
     logicalWidth: 540,

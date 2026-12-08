@@ -19,19 +19,621 @@ export type SweptCapsuleCollision = CapsuleCollision & {
 };
 
 export const SNOW_BREAKOUT_BLOCK_HP: Record<SnowBreakoutBlockKind, number> = {
-  pink: 2,
+  pink: 1,
   gold: 3,
   violet: 4,
   star: 1,
 };
 
 export const BOSS_HITS_PER_COUNTERATTACK = 5;
+export const BOSS_DESPERATION_HP_THRESHOLD = 15;
+export const BOSS_MUSIC_STUN_DURATION = 300;
 export const SNOW_BREAKOUT_BASE_BALL_SPEED = 420;
 export const SNOW_BREAKOUT_COUNTERATTACK_SPEED = SNOW_BREAKOUT_BASE_BALL_SPEED * 1.5;
+export const TUTORIAL_ONE_DIALOGUE_MESSAGE_DURATION = 2_200;
+export const TUTORIAL_ONE_DIALOGUE_GAP_DURATION = 650;
+export const TUTORIAL_ONE_DIALOGUE_MESSAGES = [
+  'わたしサンタ・クレース！',
+  '一緒に遊びましょ♪',
+  'ボールを弾いてブロックを崩してね！',
+] as const;
+export const TUTORIAL_ONE_BLOCK_LAYOUT = Array.from({ length: 5 }, (_, index) => ({
+  x: 37.5 + index * 93,
+  y: 324,
+  width: 84,
+  height: 42,
+  kind: 'pink' as const,
+}));
+
+export const TUTORIAL_ONE_BOSS_HINT_HITS = 5;
+export const TUTORIAL_ONE_BOSS_SKIP_HITS = 15;
+export const TUTORIAL_ONE_BOSS_HINT_MESSAGE = 'ブロックを壊してね？';
+export const TUTORIAL_ONE_BOSS_SKIP_MESSAGE = '痛いって〜！';
+export const TUTORIAL_ONE_CLEAR_MESSAGE = 'うまいうまい！';
+export const TUTORIAL_TWO_BOSS_HINT_HITS = 10;
+export const TUTORIAL_TWO_BOSS_SKIP_HITS = 30;
+export const TUTORIAL_TWO_BOSS_HINT_MESSAGE = '敵を倒してね？';
+export const TUTORIAL_THREE_SURVIVAL_DURATION = 6_000;
+export const TUTORIAL_PRESENT_SPEED = 300;
+export const ROAD_DURATION = 60_000;
+export const ROAD_ENEMY_TOTAL = 26;
+export const ROAD_ENEMY_LIFETIME = 8_000;
+export const ROAD_ENEMY_FADE_DURATION = 2_000;
+export const ROAD_SPECIAL_TELEGRAPH_DURATION = 260;
+export const ROAD_SLOW_DURATION = 1_000;
+export const ROAD_SLOWED_PADDLE_SPEED = 180;
+export const ENEMY_HEART_DOWNWARD_REFLECT_CHANCE = 0.3;
+export const BOSS_MAX_HP = 100;
+export const BOSS_PHASE_TWO_HP = 66;
+export const BOSS_PHASE_THREE_HP = 33;
+export const BOSS_ICICLE_INTERVAL = 9_000;
+
+function createBossBlockRow(
+  pattern: string,
+  y: number,
+): Array<Rect & { kind: SnowBreakoutBlockKind }> {
+  const blockWidth = 84;
+  const gap = 18;
+  const totalWidth = pattern.length * blockWidth + (pattern.length - 1) * gap;
+  const startX = (540 - totalWidth) / 2;
+  return [...pattern].flatMap((symbol, index) => {
+    const kind: SnowBreakoutBlockKind | null = symbol === 'p' ? 'pink'
+      : symbol === 'g' ? 'gold'
+        : symbol === 'v' ? 'violet'
+          : symbol === 's' ? 'star'
+            : null;
+    return kind ? [{ x: startX + index * (blockWidth + gap), y, width: blockWidth, height: 42, kind }] : [];
+  });
+}
+
+export const BOSS_PHASE_ONE_BLOCK_LAYOUT = [
+  ...createBossBlockRow('ggvgg', 322),
+  ...createBossBlockRow('pp pp', 382),
+] as const;
+export const BOSS_PHASE_TWO_BLOCK_LAYOUT = [
+  ...createBossBlockRow('vvvvv', 322),
+  ...createBossBlockRow('gg gg', 382),
+] as const;
+export const BOSS_PHASE_THREE_BLOCK_LAYOUT = [
+  ...createBossBlockRow('vsssv', 322),
+  ...createBossBlockRow('gvvvg', 382),
+] as const;
+
+export function getBossPhase(hitPoints: number) {
+  if (hitPoints <= BOSS_PHASE_THREE_HP) return 3 as const;
+  if (hitPoints <= BOSS_PHASE_TWO_HP) return 2 as const;
+  return 1 as const;
+}
+
+export function getBossDamage(source: 'magic' | 'heart' | 'golden'): number {
+  if (source === 'magic') return getReflectedProjectileDamage(getBossDamage('heart'));
+  return source === 'golden' ? 2 : 1;
+}
+
+export function getBossDanceRotation(elapsedMilliseconds: number, duration = 12_000) {
+  const progress = Math.min(1, Math.max(0, elapsedMilliseconds / Math.max(1, duration)));
+  return progress * Math.PI * 2;
+}
+
+export function shouldRestoreBossDanceRotation(
+  skill: string,
+  frameTime: number,
+  skillActiveAt: number,
+  rotationStartedAt: number,
+  rotationUntil: number,
+  duration = 12_000,
+) {
+  return skill === 'dance'
+    && frameTime >= skillActiveAt
+    && frameTime < skillActiveAt + duration
+    && (rotationStartedAt <= 0 || rotationUntil <= frameTime);
+}
+
+export function getBossNotePosition(
+  centerX: number,
+  centerY: number,
+  baseAngle: number,
+  clockwise: boolean,
+  elapsedMilliseconds: number,
+) {
+  const elapsedSeconds = Math.max(0, elapsedMilliseconds) / 1_000;
+  const radius = elapsedSeconds * 230;
+  const curveDirection = clockwise ? 1 : -1;
+  const lateralCurve = Math.sin(elapsedSeconds * 3.1) * (70 + elapsedSeconds * 32)
+    * curveDirection;
+  const forwardX = Math.cos(baseAngle) * radius;
+  const forwardY = Math.sin(baseAngle) * radius;
+  return {
+    x: centerX + forwardX + Math.cos(baseAngle + Math.PI / 2) * lateralCurve,
+    y: centerY + forwardY + Math.sin(baseAngle + Math.PI / 2) * lateralCurve,
+    radius,
+  };
+}
+
+export function getNextBossSkill(phase: 2 | 3, currentSkill: string) {
+  if (phase === 2) {
+    if (currentSkill === 'present') return 'wait' as const;
+    if (currentSkill === 'wait') return 'snow' as const;
+    if (currentSkill === 'snow') return 'music' as const;
+    return 'none' as const;
+  }
+
+  if (currentSkill === 'wait') return 'dance' as const;
+  if (currentSkill === 'dance' || currentSkill === 'music') return 'heavy-present' as const;
+  if (currentSkill === 'heavy-present') return 'snow' as const;
+  if (currentSkill === 'snow') return 'music' as const;
+  return 'wait' as const;
+}
+
+export function getNextBossBarrierSkill(currentSkill: string) {
+  if (currentSkill === 'dance') return 'falling-icicle' as const;
+  if (currentSkill === 'falling-icicle') return 'icicle-volley' as const;
+  return 'dance' as const;
+}
+
+export function shouldStartBossDesperation(remainingHp: number, alreadyStarted: boolean) {
+  return remainingHp <= BOSS_DESPERATION_HP_THRESHOLD && !alreadyStarted;
+}
+
+export function getLoopingBossBlockPosition(
+  currentX: number,
+  distance: number,
+  viewportWidth: number,
+  loopWidth: number,
+) {
+  const movedX = currentX + distance;
+  if (movedX < viewportWidth) return { x: movedX, wrapped: false };
+  return { x: movedX - loopWidth, wrapped: true };
+}
+
+export function getBossDesperationBlockPositions(blockWidth: number) {
+  const spacing = blockWidth * 2;
+  return [-spacing, 0, spacing, spacing * 2];
+}
+
+export function shouldPreserveBossEnemiesForPhase(_phase: 2 | 3) {
+  return false;
+}
+
+export function shouldPreserveBossEnemyAtPhaseChange(
+  _phase: 2 | 3,
+  _hasCompletedSpawn: boolean,
+) {
+  return false;
+}
+
+export function getPresentVelocityYAfterGravity(
+  currentVelocityY: number,
+  gravity: number,
+  deltaTime: number,
+) {
+  return currentVelocityY + gravity * Math.max(0, deltaTime);
+}
+
+export function getNextBossPostBarrierSkill(currentSkill: string) {
+  if (currentSkill === 'heavy-present') return 'music' as const;
+  if (currentSkill === 'music') return 'snow' as const;
+  if (currentSkill === 'snow') return 'icicle-volley' as const;
+  return 'heavy-present' as const;
+}
+
+export function forceUpwardPaddleReturnY(velocityY: number, forceUpward: boolean) {
+  return forceUpward && velocityY > 0 ? -velocityY : velocityY;
+}
+
+export function canBossUseIcicleDuringSkill(skill: string) {
+  return !['present', 'heavy-present', 'snow', 'music', 'dance'].includes(skill);
+}
+
+export function getEnemySpecialRepeatInterval(kind: 'gingerbread' | 'stocking') {
+  return kind === 'stocking' ? 7_000 : 5_000;
+}
+
+export function shouldApplyBossLaunchedBallCollision(bossLaunched: boolean) {
+  return !bossLaunched;
+}
+
+export function shouldLockPaddleBelowOwnedBall(
+  hasAliveBlocks: boolean,
+  velocityY: number,
+) {
+  return hasAliveBlocks && velocityY > 0;
+}
+
+export function shouldReflectMagicProjectileAtPaddle(paddleContactLocked: boolean) {
+  return !paddleContactLocked;
+}
+
+export function shouldPresentCollideWithTargets(armedByPaddle: boolean) {
+  return armedByPaddle;
+}
+
+export function shouldThrowHeldBallWhenPresentStarts(
+  skill: string,
+) {
+  return skill === 'heavy-present';
+}
+
+export function shouldFadeBossCombatantsForSkill(skill: string) {
+  return skill === 'present' || skill === 'heavy-present';
+}
+
+export function getBallSpeedAfterPaddleReturn(wasBossLaunched: boolean, currentSpeed: number) {
+  return wasBossLaunched ? SNOW_BREAKOUT_BASE_BALL_SPEED : currentSpeed;
+}
+
+export function rotateVector(x: number, y: number, radians: number) {
+  const cosine = Math.cos(radians);
+  const sine = Math.sin(radians);
+  return {
+    x: x * cosine - y * sine,
+    y: x * sine + y * cosine,
+  };
+}
+
+export function getPaddleMinimumY(
+  _boss: Rect,
+  blocks: readonly Rect[],
+  ownedBallUnlockY = 0,
+) {
+  const blockBottom = blocks.length > 0
+    ? Math.max(...blocks.map((block) => block.y + block.height))
+    : 0;
+  return Math.max(blockBottom, ownedBallUnlockY);
+}
+
+export function shouldForceBallBelowBarrier(
+  ballY: number,
+  ballRadius: number,
+  barrierY: number,
+  barrierHeight: number,
+) {
+  return ballY - ballRadius <= barrierY + barrierHeight;
+}
+
+export function getHeavyPresentLaunchVelocity(horizontalDirection: number, launchSpeed: number) {
+  return getPresentPaddleReturnVelocity(horizontalDirection, launchSpeed, 280);
+}
+
+export function getPresentPaddleReturnVelocity(
+  horizontalDirection: number,
+  launchSpeed: number,
+  minimumUpwardSpeed: number,
+) {
+  const speed = Math.max(1, launchSpeed);
+  const upward = Math.max(0, Math.min(speed, minimumUpwardSpeed));
+  const maximumHorizontal = Math.sqrt(Math.max(0, speed * speed - upward * upward));
+  const horizontal = Math.max(-maximumHorizontal, Math.min(horizontalDirection, maximumHorizontal));
+  return {
+    x: horizontal,
+    y: -Math.sqrt(Math.max(0, speed * speed - horizontal * horizontal)),
+  };
+}
+
+export function getClearScreenFadeAlpha(elapsedMilliseconds: number, duration = 1_600) {
+  return Math.min(1, Math.max(0, elapsedMilliseconds / Math.max(1, duration)));
+}
+
+export function getCountdownFadeAlpha(
+  frameTime: number,
+  countdownUntil: number,
+  countdownDuration = 3_000,
+  fadeDuration = 500,
+) {
+  const startedAt = countdownUntil - countdownDuration;
+  return Math.min(1, Math.max(0, (frameTime - startedAt) / Math.max(1, fadeDuration)));
+}
+
+export function getConsecutiveBossHitCount(
+  currentCount: number,
+  previousHitAt: number,
+  currentHitAt: number,
+  intervalMilliseconds: number,
+) {
+  if (previousHitAt <= 0 || currentHitAt - previousHitAt > intervalMilliseconds) return 1;
+  return currentCount + 1;
+}
+
+export function getBossDownwardReflectionVelocity(
+  directionRandom: number,
+  angleRandom: number,
+  speed: number,
+) {
+  const horizontalRatio = 0.42 + Math.max(0, Math.min(1, angleRandom)) * 0.3;
+  const direction = directionRandom < 0.5 ? -1 : 1;
+  return {
+    x: direction * Math.max(1, speed) * horizontalRatio,
+    y: Math.max(1, speed) * Math.sqrt(1 - horizontalRatio * horizontalRatio),
+  };
+}
+
+export function getTutorialOneDialogue(elapsedMilliseconds: number) {
+  const elapsed = Math.max(0, elapsedMilliseconds);
+  const stepDuration = TUTORIAL_ONE_DIALOGUE_MESSAGE_DURATION + TUTORIAL_ONE_DIALOGUE_GAP_DURATION;
+  const messageIndex = Math.floor(elapsed / stepDuration);
+  const stepElapsed = elapsed % stepDuration;
+
+  if (messageIndex >= TUTORIAL_ONE_DIALOGUE_MESSAGES.length) {
+    return { message: null, complete: true } as const;
+  }
+
+  return {
+    message: stepElapsed < TUTORIAL_ONE_DIALOGUE_MESSAGE_DURATION
+      ? TUTORIAL_ONE_DIALOGUE_MESSAGES[messageIndex]
+      : null,
+    complete: false,
+  } as const;
+}
+
+export function isTutorialOneComplete(blocks: readonly { alive: boolean }[]) {
+  return blocks.length > 0 && blocks.every((block) => !block.alive);
+}
+
+export function getTutorialOneBossReaction(hitCount: number) {
+  if (hitCount >= TUTORIAL_ONE_BOSS_SKIP_HITS) {
+    return { message: TUTORIAL_ONE_BOSS_SKIP_MESSAGE, completesTutorial: true } as const;
+  }
+  if (hitCount === TUTORIAL_ONE_BOSS_HINT_HITS) {
+    return { message: TUTORIAL_ONE_BOSS_HINT_MESSAGE, completesTutorial: false } as const;
+  }
+  return null;
+}
+
+export function getTutorialTwoBossReaction(hitCount: number) {
+  if (hitCount >= TUTORIAL_TWO_BOSS_SKIP_HITS) {
+    return { message: TUTORIAL_ONE_BOSS_SKIP_MESSAGE, completesTutorial: true } as const;
+  }
+  if (hitCount === TUTORIAL_TWO_BOSS_HINT_HITS) {
+    return { message: TUTORIAL_TWO_BOSS_HINT_MESSAGE, completesTutorial: false } as const;
+  }
+  return null;
+}
+
+export function getTutorialOneBossReturnVelocity(velocityX: number, velocityY: number) {
+  const speed = Math.max(1, Math.hypot(velocityX, velocityY));
+  const horizontal = Math.max(-speed * 0.55, Math.min(velocityX, speed * 0.55));
+  return {
+    x: horizontal,
+    y: Math.sqrt(Math.max(0, speed * speed - horizontal * horizontal)),
+  };
+}
+
+export function getEaseOutCubicProgress(progress: number) {
+  const clamped = Math.max(0, Math.min(1, progress));
+  return 1 - (1 - clamped) ** 3;
+}
+
+export function getEaseInCubicProgress(progress: number) {
+  const clamped = Math.max(0, Math.min(1, progress));
+  return clamped ** 3;
+}
+
+export function getBossDefeatTiltRadians(
+  elapsedMilliseconds: number,
+  tiltStartedAt: number,
+  tiltDuration: number,
+  maximumRadians: number,
+) {
+  const elapsed = Math.max(0, elapsedMilliseconds - tiltStartedAt);
+  const progress = getEaseOutCubicProgress(elapsed / Math.max(1, tiltDuration));
+  return maximumRadians * progress;
+}
+
+export function getPhasePaddleReturnPosition(
+  startX: number,
+  startY: number,
+  targetX: number,
+  targetY: number,
+  elapsedMilliseconds: number,
+  durationMilliseconds: number,
+) {
+  const progress = getEaseOutCubicProgress(
+    elapsedMilliseconds / Math.max(1, durationMilliseconds),
+  );
+  return {
+    x: startX + (targetX - startX) * progress,
+    y: startY + (targetY - startY) * progress,
+    complete: progress >= 1,
+  };
+}
+
+export function getBossPhaseThreeOpeningStep(
+  frameTime: number,
+  blockSpawnedAt: number,
+  barrierSpawnedAt: number,
+  spawnDuration: number,
+) {
+  if (frameTime - blockSpawnedAt < spawnDuration) return 'blocks-spawning' as const;
+  if (barrierSpawnedAt <= 0) return 'start-barrier' as const;
+  if (frameTime - barrierSpawnedAt < spawnDuration) return 'barrier-spawning' as const;
+  return 'ready-to-throw' as const;
+}
+
+export function shouldCommitProjectileUpdate(
+  updateStartedAtResetVersion: number,
+  currentResetVersion: number,
+) {
+  return updateStartedAtResetVersion === currentResetVersion;
+}
+
+export function getFloatingBallTakePosition(
+  startX: number,
+  startY: number,
+  targetX: number,
+  targetY: number,
+  elapsedMilliseconds: number,
+  durationMilliseconds: number,
+) {
+  const elapsed = Math.max(0, elapsedMilliseconds);
+  const progress = getEaseOutCubicProgress(elapsed / Math.max(1, durationMilliseconds));
+  const floatingEnvelope = Math.sin(progress * Math.PI);
+  return {
+    x: startX + (targetX - startX) * progress
+      + Math.sin(elapsed / 170) * 5 * floatingEnvelope,
+    y: progress >= 1
+      ? targetY + Math.sin(elapsed / 430) * 5
+      : startY + (targetY - startY) * progress
+        + Math.cos(elapsed / 210) * 4 * floatingEnvelope,
+    complete: progress >= 1,
+  };
+}
+
+export function areTutorialEnemiesDefeated(enemies: readonly { gone: boolean }[]) {
+  return enemies.length > 0 && enemies.every((enemy) => enemy.gone);
+}
+
+export function getTutorialTwoShotVelocities(
+  deltaX: number,
+  deltaY: number,
+  speed: number,
+  spreadRadians = 0.12,
+) {
+  const baseAngle = Math.atan2(deltaY, deltaX);
+  return [-spreadRadians, spreadRadians].map((offset) => ({
+    x: Math.cos(baseAngle + offset) * speed,
+    y: Math.sin(baseAngle + offset) * speed,
+  }));
+}
+
+export function hasCompletedTutorialThreeSurvival(elapsedMilliseconds: number) {
+  return elapsedMilliseconds >= TUTORIAL_THREE_SURVIVAL_DURATION;
+}
+
+export function getTutorialCompleteSnowSpeedMultiplier(elapsedMilliseconds: number) {
+  const progress = Math.min(1, Math.max(0, elapsedMilliseconds / 1_500));
+  return 1 + progress ** 2 * 5;
+}
+
+export function getTutorialPresentLaunchVelocity(
+  randomValue: number,
+  speed = TUTORIAL_PRESENT_SPEED,
+  angleRandomValue = randomValue,
+) {
+  const clamped = Math.max(0, Math.min(1, randomValue));
+  const clampedAngle = Math.max(0, Math.min(1, angleRandomValue));
+  const direction = clamped < 0.5 ? -1 : 1;
+  const downwardAngle = 0.42 + clampedAngle * 0.13;
+  return {
+    x: Math.cos(downwardAngle) * speed * direction,
+    y: Math.sin(downwardAngle) * speed,
+  };
+}
+
+export function getRoadProgress(elapsedMilliseconds: number) {
+  return Math.min(1, Math.max(0, elapsedMilliseconds / ROAD_DURATION));
+}
+
+export function getRoadOpeningEnemyPositions(
+  enemies: readonly { targetX: number; targetY: number; gone: boolean }[],
+) {
+  return enemies
+    .filter((enemy) => !enemy.gone)
+    .map((enemy) => ({ x: enemy.targetX, y: enemy.targetY }));
+}
+
+export function getRoadRemainingSeconds(elapsedMilliseconds: number) {
+  return Math.max(0, Math.ceil((ROAD_DURATION - Math.max(0, elapsedMilliseconds)) / 1_000));
+}
+
+export function getRoadSpecialAttackChance(elapsedMilliseconds: number) {
+  return 0.3 + getRoadProgress(elapsedMilliseconds) * 0.5;
+}
+
+export function shouldUseEnemySpecialAttack(isSpawnAttack: boolean, specialSelected: boolean) {
+  return isSpawnAttack && specialSelected;
+}
+
+export function shouldTriggerEnemySpecialAttack(randomValue: number, chance: number) {
+  return randomValue < Math.min(1, Math.max(0, chance));
+}
+
+export function shouldReflectHeartBallDownward(
+  randomValue: number,
+  chance = ENEMY_HEART_DOWNWARD_REFLECT_CHANCE,
+) {
+  return randomValue < chance;
+}
+
+export function getRoadEnemySpawnAt(index: number) {
+  if (index < 2) return 0;
+  const additionalCount = ROAD_ENEMY_TOTAL - 2;
+  const intervalCount = Math.max(1, additionalCount - 1);
+  const elapsedIntervals = Math.min(intervalCount, index - 2);
+  const firstInterval = 3_400;
+  const lastInterval = 1_600;
+  const intervalReduction = firstInterval - lastInterval;
+  const accumulatedReduction = intervalReduction
+    * elapsedIntervals * Math.max(0, elapsedIntervals - 1)
+    / (2 * Math.max(1, intervalCount - 1));
+  return 1_500 + elapsedIntervals * firstInterval - accumulatedReduction;
+}
+
+export function getRoadTripleShotVelocities(
+  baseAngle: number,
+  speed = 180,
+  spacingRadians = Math.PI * 2 / 3,
+) {
+  return [-spacingRadians, 0, spacingRadians].map((offset) => ({
+    x: Math.cos(baseAngle + offset) * speed,
+    y: Math.sin(baseAngle + offset) * speed,
+  }));
+}
+
+export function getBossIcicleVolleyVelocities(
+  randomValue: number,
+  speed = 190,
+) {
+  const angleGap = Math.PI / 4;
+  const centerAngle = Math.PI / 2
+    + (Math.max(0, Math.min(1, randomValue)) - 0.5) * Math.PI / 9;
+  return [-1, 0, 1].map((offset) => {
+    const angle = centerAngle + offset * angleGap;
+    return {
+      x: Math.cos(angle) * speed,
+      y: Math.sin(angle) * speed,
+    };
+  });
+}
+
+export function getRandomDownwardVelocity(randomValue: number, speed: number) {
+  const angle = Math.max(0, Math.min(1, randomValue)) * Math.PI;
+  return {
+    x: Math.cos(angle) * speed,
+    y: Math.sin(angle) * speed,
+  };
+}
+
+export function getSlowedPaddlePosition(
+  currentX: number,
+  currentY: number,
+  targetX: number,
+  targetY: number,
+  elapsedMilliseconds: number,
+  maximumSpeed = ROAD_SLOWED_PADDLE_SPEED,
+) {
+  const deltaX = targetX - currentX;
+  const deltaY = targetY - currentY;
+  const distance = Math.hypot(deltaX, deltaY);
+  const maximumDistance = maximumSpeed * Math.max(0, elapsedMilliseconds) / 1_000;
+  if (distance <= maximumDistance || distance === 0) return { x: targetX, y: targetY };
+  const scale = maximumDistance / distance;
+  return {
+    x: currentX + deltaX * scale,
+    y: currentY + deltaY * scale,
+  };
+}
 
 export function getSnowBreakoutDamage(kind: SnowBreakoutBlockKind, golden: boolean) {
-  if (kind === 'star') return golden ? 1 : 0;
+  if (kind === 'star') return golden ? 10 : 1;
   return golden ? 2 : 1;
+}
+
+export function getReflectedMagicBlockDamage(kind: SnowBreakoutBlockKind) {
+  return getReflectedProjectileDamage(getSnowBreakoutDamage(kind, false));
+}
+
+export function getReflectedProjectileDamage(heartBallDamage: number) {
+  return heartBallDamage / 2;
 }
 
 export function reduceSnowBreakoutPlayerHp(currentHp: number) {
@@ -126,7 +728,9 @@ export function getPaddleDeltaTarget(
   paddleHeight: number,
   blockedRects: Rect[],
 ) {
-  return getPaddleFollowTarget(
+  return getPaddleSlidingTarget(
+    paddleX,
+    paddleY,
     paddleX + paddleWidth / 2 + deltaX,
     paddleY + paddleHeight / 2 + deltaY,
     fieldWidth,
@@ -135,6 +739,52 @@ export function getPaddleDeltaTarget(
     paddleHeight,
     blockedRects,
   );
+}
+
+export function getPaddleSlidingTarget(
+  paddleX: number,
+  paddleY: number,
+  pointerX: number,
+  pointerY: number,
+  fieldWidth: number,
+  fieldHeight: number,
+  paddleWidth: number,
+  paddleHeight: number,
+  blockedRects: Rect[],
+) {
+  const direct = getPaddleFollowTarget(
+    pointerX,
+    pointerY,
+    fieldWidth,
+    fieldHeight,
+    paddleWidth,
+    paddleHeight,
+    blockedRects,
+  );
+  if (direct) return direct;
+
+  const horizontal = getPaddleFollowTarget(
+    pointerX,
+    paddleY + paddleHeight / 2,
+    fieldWidth,
+    fieldHeight,
+    paddleWidth,
+    paddleHeight,
+    blockedRects,
+  );
+  if (horizontal && (horizontal.x !== paddleX || horizontal.y !== paddleY)) return horizontal;
+
+  const vertical = getPaddleFollowTarget(
+    paddleX + paddleWidth / 2,
+    pointerY,
+    fieldWidth,
+    fieldHeight,
+    paddleWidth,
+    paddleHeight,
+    blockedRects,
+  );
+  if (vertical && (vertical.x !== paddleX || vertical.y !== paddleY)) return vertical;
+  return null;
 }
 
 export function getHorizontalCapsuleCollision(
@@ -226,9 +876,19 @@ export function isStrictPaddleCenterHit(
   ballX: number,
   paddleX: number,
   paddleWidth: number,
-  halfWidth = 3,
+  halfWidth = 5,
 ) {
   return Math.abs(ballX - (paddleX + paddleWidth / 2)) <= halfWidth;
+}
+
+export function isPaddleGoldenHit(
+  localBallX: number,
+  localBallY: number,
+  paddle: Rect,
+  centerHalfWidth = 5,
+) {
+  return localBallY <= paddle.y + paddle.height / 2 &&
+    isStrictPaddleCenterHit(localBallX, paddle.x, paddle.width, centerHalfWidth);
 }
 
 export function resolvePaddleReturnVelocity({

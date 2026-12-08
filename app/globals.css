@@ -6017,6 +6017,22 @@ html[data-event='sleep-warning'] .pixel-tint-frame::after {
   -webkit-user-select: none;
 }
 
+.browser-game-debug-button {
+  margin-top: 10px;
+  padding: 8px 14px;
+  color: var(--site-text);
+  font: 14px/1.4 var(--font-pixel);
+  background: var(--site-surface);
+  border: 1px solid var(--site-border);
+  box-shadow: 2px 2px 0 var(--site-shadow);
+  cursor: pointer;
+}
+
+.browser-game-debug-button:focus-visible {
+  outline: 2px solid var(--site-focus);
+  outline-offset: 2px;
+}
+
 .detail-eyecatch {
   display: block;
   width: min(100%, 320px);

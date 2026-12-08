@@ -56,7 +56,8 @@ export const TUTORIAL_TWO_BOSS_HINT_MESSAGE = '敵を倒してね？';
 export const TUTORIAL_THREE_SURVIVAL_DURATION = 6_000;
 export const TUTORIAL_PRESENT_SPEED = 300;
 export const ROAD_DURATION = 60_000;
-export const ROAD_ENEMY_TOTAL = 26;
+export const ROAD_FIRST_ENEMY_SPAWN_DELAY = 1_500;
+export const ROAD_DEFEAT_SPAWN_DELAY = 600;
 export const ROAD_ENEMY_LIFETIME = 8_000;
 export const ROAD_ENEMY_FADE_DURATION = 2_000;
 export const ROAD_SPECIAL_TELEGRAPH_DURATION = 260;
@@ -67,6 +68,23 @@ export const BOSS_MAX_HP = 100;
 export const BOSS_PHASE_TWO_HP = 66;
 export const BOSS_PHASE_THREE_HP = 33;
 export const BOSS_ICICLE_INTERVAL = 9_000;
+export const BOSS_DANCE_WAVE_DURATION = 800;
+export const SNOW_BREAKOUT_SCORE = {
+  gingerbreadDefeat: 10,
+  stockingDefeat: 20,
+  paddleReturn: 1,
+  bossDefeat: 1_000,
+} as const;
+
+export function canAwardSnowBreakoutScore(phase: string) {
+  return phase === 'road-playing' || phase === 'boss-playing';
+}
+
+export function getSnowBreakoutEnemyDefeatScore(kind: 'gingerbread' | 'stocking') {
+  return kind === 'stocking'
+    ? SNOW_BREAKOUT_SCORE.stockingDefeat
+    : SNOW_BREAKOUT_SCORE.gingerbreadDefeat;
+}
 
 function createBossBlockRow(
   pattern: string,
@@ -122,10 +140,12 @@ export function shouldRestoreBossDanceRotation(
   rotationStartedAt: number,
   rotationUntil: number,
   duration = 12_000,
+  waveDuration = BOSS_DANCE_WAVE_DURATION,
 ) {
+  const rotationActiveAt = skillActiveAt + waveDuration;
   return skill === 'dance'
-    && frameTime >= skillActiveAt
-    && frameTime < skillActiveAt + duration
+    && frameTime >= rotationActiveAt
+    && frameTime < rotationActiveAt + duration
     && (rotationStartedAt <= 0 || rotationUntil <= frameTime);
 }
 
@@ -554,18 +574,34 @@ export function shouldReflectHeartBallDownward(
   return randomValue < chance;
 }
 
-export function getRoadEnemySpawnAt(index: number) {
-  if (index < 2) return 0;
-  const additionalCount = ROAD_ENEMY_TOTAL - 2;
-  const intervalCount = Math.max(1, additionalCount - 1);
-  const elapsedIntervals = Math.min(intervalCount, index - 2);
+export function getRoadEnemySpawnInterval(elapsedMilliseconds: number) {
+  const progress = getRoadProgress(elapsedMilliseconds);
   const firstInterval = 3_400;
   const lastInterval = 1_600;
-  const intervalReduction = firstInterval - lastInterval;
-  const accumulatedReduction = intervalReduction
-    * elapsedIntervals * Math.max(0, elapsedIntervals - 1)
-    / (2 * Math.max(1, intervalCount - 1));
-  return 1_500 + elapsedIntervals * firstInterval - accumulatedReduction;
+  return firstInterval + (lastInterval - firstInterval) * progress;
+}
+
+export function getAcceleratedRoadEnemySpawnAt(
+  scheduledAt: number,
+  defeatedAt: number,
+  delay = ROAD_DEFEAT_SPAWN_DELAY,
+) {
+  return Math.min(scheduledAt, defeatedAt + delay);
+}
+
+export function shouldApplyReflectedProjectileCollision(
+  friendly: boolean,
+  attackLockedUntilPaddle: boolean,
+) {
+  return friendly && !attackLockedUntilPaddle;
+}
+
+export function formatSnowBreakoutClearTime(milliseconds: number, debugRun = false) {
+  if (debugRun) return '（デバッグ用 00:00）';
+  const totalSeconds = Math.max(0, Math.floor(milliseconds / 1_000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
 export function getRoadTripleShotVelocities(
@@ -883,12 +919,11 @@ export function isStrictPaddleCenterHit(
 
 export function isPaddleGoldenHit(
   localBallX: number,
-  localBallY: number,
+  _localBallY: number,
   paddle: Rect,
   centerHalfWidth = 5,
 ) {
-  return localBallY <= paddle.y + paddle.height / 2 &&
-    isStrictPaddleCenterHit(localBallX, paddle.x, paddle.width, centerHalfWidth);
+  return isStrictPaddleCenterHit(localBallX, paddle.x, paddle.width, centerHalfWidth);
 }
 
 export function resolvePaddleReturnVelocity({

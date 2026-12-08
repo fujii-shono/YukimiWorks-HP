@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, type PointerEventHandler } from 'react';
 
+const MAX_CANVAS_PIXEL_RATIO = 2;
+
 export type GameCanvasViewport = {
   width: number;
   height: number;
@@ -57,7 +59,7 @@ export function FixedGameCanvas({
     const context = canvas.getContext('2d');
     if (!context) return;
 
-    const pixelRatio = Math.max(1, window.devicePixelRatio || 1);
+    const pixelRatio = Math.min(MAX_CANVAS_PIXEL_RATIO, Math.max(1, window.devicePixelRatio || 1));
     const bufferWidth = Math.round(logicalWidth * pixelRatio);
     const bufferHeight = Math.round(logicalHeight * pixelRatio);
 
@@ -89,10 +91,7 @@ export function FixedGameCanvas({
     let animationFrame = 0;
 
     const redraw = () => draw(performance.now());
-    const drawWhenReady = async () => {
-      if ('fonts' in document) await document.fonts.ready;
-      if (!active) return;
-
+    const startDrawing = () => {
       if (continuous) {
         const animate = (frameTime: number) => {
           if (!active) return;
@@ -105,7 +104,12 @@ export function FixedGameCanvas({
       }
     };
 
-    void drawWhenReady();
+    startDrawing();
+    if (!continuous && 'fonts' in document) {
+      void document.fonts.ready.then(() => {
+        if (active) redraw();
+      });
+    }
     window.addEventListener('resize', redraw);
 
     const themeObserver = new MutationObserver(redraw);

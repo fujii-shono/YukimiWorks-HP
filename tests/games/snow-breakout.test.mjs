@@ -4,6 +4,7 @@ import {
   BOSS_MAX_HP,
   BOSS_DESPERATION_HP_THRESHOLD,
   BOSS_ICICLE_INTERVAL,
+  BOSS_DANCE_WAVE_DURATION,
   BOSS_MUSIC_STUN_DURATION,
   BOSS_PHASE_ONE_BLOCK_LAYOUT,
   BOSS_PHASE_THREE_BLOCK_LAYOUT,
@@ -12,8 +13,9 @@ import {
   SNOW_BREAKOUT_BLOCK_HP,
   SNOW_BREAKOUT_BASE_BALL_SPEED,
   SNOW_BREAKOUT_COUNTERATTACK_SPEED,
+  SNOW_BREAKOUT_SCORE,
   ROAD_DURATION,
-  ROAD_ENEMY_TOTAL,
+  ROAD_FIRST_ENEMY_SPAWN_DELAY,
   TUTORIAL_ONE_DIALOGUE_GAP_DURATION,
   TUTORIAL_ONE_DIALOGUE_MESSAGE_DURATION,
   TUTORIAL_ONE_BLOCK_LAYOUT,
@@ -42,7 +44,9 @@ import {
   getBossDesperationBlockPositions,
   getEnemySpecialRepeatInterval,
   canBossUseIcicleDuringSkill,
+  canAwardSnowBreakoutScore,
   shouldApplyBossLaunchedBallCollision,
+  shouldApplyReflectedProjectileCollision,
   shouldLockPaddleBelowOwnedBall,
   getPaddleMinimumY,
   getPhasePaddleReturnPosition,
@@ -55,13 +59,15 @@ import {
   getTutorialTwoShotVelocities,
   getTutorialCompleteSnowSpeedMultiplier,
   getTutorialPresentLaunchVelocity,
-  getRoadEnemySpawnAt,
+  getAcceleratedRoadEnemySpawnAt,
+  getRoadEnemySpawnInterval,
   getRoadOpeningEnemyPositions,
   getRoadProgress,
   getRoadRemainingSeconds,
   getRoadSpecialAttackChance,
   getRoadTripleShotVelocities,
   getRandomDownwardVelocity,
+  formatSnowBreakoutClearTime,
   getReflectedMagicBlockDamage,
   getReflectedProjectileDamage,
   getSlowedPaddlePosition,
@@ -72,6 +78,7 @@ import {
   getBossPhaseThreeOpeningStep,
   getFloatingBallTakePosition,
   getSnowBreakoutDamage,
+  getSnowBreakoutEnemyDefeatScore,
   getHorizontalCapsuleCollision,
   getPaddleDeltaTarget,
   getPaddleFollowTarget,
@@ -166,9 +173,10 @@ test('ボスのつららは9秒間隔で、踊りは12秒で一周する', () =>
 });
 
 test('ミスで回転状態をリセットしても踊り攻撃中なら復元する', () => {
-  assert.equal(shouldRestoreBossDanceRotation('dance', 5_000, 2_000, 0, 0), true);
-  assert.equal(shouldRestoreBossDanceRotation('dance', 1_999, 2_000, 0, 0), false);
-  assert.equal(shouldRestoreBossDanceRotation('dance', 5_000, 2_000, 2_000, 14_000), false);
+  assert.equal(BOSS_DANCE_WAVE_DURATION, 800);
+  assert.equal(shouldRestoreBossDanceRotation('dance', 2_799, 2_000, 0, 0), false);
+  assert.equal(shouldRestoreBossDanceRotation('dance', 2_800, 2_000, 0, 0), true);
+  assert.equal(shouldRestoreBossDanceRotation('dance', 5_000, 2_000, 2_800, 14_800), false);
   assert.equal(shouldRestoreBossDanceRotation('music', 5_000, 2_000, 0, 0), false);
 });
 
@@ -563,22 +571,36 @@ test('道中開始時は左右のチュートリアル敵を同じ位置で引�
   ]);
 });
 
-test('道中の敵26体は最終秒まで終盤ほど短い間隔で出現する', () => {
-  assert.equal(ROAD_ENEMY_TOTAL, 26);
-  assert.equal(getRoadEnemySpawnAt(0), 0);
-  assert.equal(getRoadEnemySpawnAt(1), 0);
-  assert.equal(getRoadEnemySpawnAt(2), 1_500);
-  assert.ok(getRoadEnemySpawnAt(ROAD_ENEMY_TOTAL - 1) < ROAD_DURATION);
-  const spawnIntervals = Array.from(
-    { length: ROAD_ENEMY_TOTAL - 3 },
-    (_, offset) => getRoadEnemySpawnAt(offset + 3) - getRoadEnemySpawnAt(offset + 2),
-  );
-  const earlyGap = getRoadEnemySpawnAt(3) - getRoadEnemySpawnAt(2);
-  const lateGap = getRoadEnemySpawnAt(ROAD_ENEMY_TOTAL - 1)
-    - getRoadEnemySpawnAt(ROAD_ENEMY_TOTAL - 2);
-  assert.ok(spawnIntervals.every((interval) => interval <= 3_400));
-  assert.ok(lateGap < earlyGap);
-  assert.ok(getRoadEnemySpawnAt(ROAD_ENEMY_TOTAL - 1) >= ROAD_DURATION - 1_000);
+test('道中の敵は固定数を持たず、終盤と早期撃破で次の出現が早まる', () => {
+  assert.equal(ROAD_FIRST_ENEMY_SPAWN_DELAY, 1_500);
+  assert.equal(getRoadEnemySpawnInterval(0), 3_400);
+  assert.equal(getRoadEnemySpawnInterval(30_000), 2_500);
+  assert.equal(getRoadEnemySpawnInterval(60_000), 1_600);
+  assert.equal(getAcceleratedRoadEnemySpawnAt(8_000, 5_000), 5_600);
+  assert.equal(getAcceleratedRoadEnemySpawnAt(5_200, 5_000), 5_200);
+});
+
+test('スコア配点とクリアタイム表示は指定値を使う', () => {
+  assert.deepEqual(SNOW_BREAKOUT_SCORE, {
+    gingerbreadDefeat: 10,
+    stockingDefeat: 20,
+    paddleReturn: 1,
+    bossDefeat: 1_000,
+  });
+  assert.equal(formatSnowBreakoutClearTime(0), '00:00');
+  assert.equal(formatSnowBreakoutClearTime(65_999), '01:05');
+  assert.equal(formatSnowBreakoutClearTime(65_999, true), '（デバッグ用 00:00）');
+  assert.equal(getSnowBreakoutEnemyDefeatScore('gingerbread'), 10);
+  assert.equal(getSnowBreakoutEnemyDefeatScore('stocking'), 20);
+  assert.equal(canAwardSnowBreakoutScore('tutorial-two-playing'), false);
+  assert.equal(canAwardSnowBreakoutScore('road-playing'), true);
+  assert.equal(canAwardSnowBreakoutScore('boss-playing'), true);
+});
+
+test('ボスが返した黄色弾はバー返球まで攻撃判定を持たない', () => {
+  assert.equal(shouldApplyReflectedProjectileCollision(true, false), true);
+  assert.equal(shouldApplyReflectedProjectileCollision(true, true), false);
+  assert.equal(shouldApplyReflectedProjectileCollision(false, false), false);
 });
 
 test('ストッキングのつららは360度を3等分した方向へ飛ぶ', () => {
@@ -757,11 +779,23 @@ test('強化判定はバー中央の10論理px幅を対象にする', () => {
   assert.equal(centerReturn.golden, true);
 });
 
-test('回転中もバーのローカル上面中央へ当たれば強化判定になる', () => {
+test('回転中はバーのローカル中央なら表裏とも強化判定になる', () => {
   const paddle = { x: 214, y: 700, width: 112, height: 20 };
   assert.equal(isPaddleGoldenHit(270, 698, paddle), true);
-  assert.equal(isPaddleGoldenHit(270, 712, paddle), false);
+  assert.equal(isPaddleGoldenHit(270, 712, paddle), true);
   assert.equal(isPaddleGoldenHit(264.9, 698, paddle), false);
+  const backsideCenterReturn = resolvePaddleReturnVelocity({
+    ballVelocityX: 0,
+    ballVelocityY: -360,
+    paddleVelocityX: 0,
+    paddleVelocityY: 0,
+    normalX: 0,
+    normalY: 1,
+    centerHit: isPaddleGoldenHit(270, 712, paddle),
+    backsideHit: true,
+  });
+  assert.ok(backsideCenterReturn);
+  assert.equal(backsideCenterReturn.golden, true);
 });
 
 test('バーの後ろ側から当たったボールも前側へ飛ばす', () => {

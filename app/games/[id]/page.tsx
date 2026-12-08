@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { BrowserGameRenderer } from '@/components/games/BrowserGameRenderer';
 import { SiteFrame } from '@/components/layout/SiteFrame';
 import { RestrictedLink as Link } from '@/components/ui/RestrictedLink';
 import { browserGames, getBrowserGame } from '@/data/browserGames';
@@ -35,9 +34,17 @@ export default async function BrowserGamePage({ params }: { params: Promise<{ id
         <div className="page-intro">
           <h2>{game.title}</h2>
           <hr />
+          <p>{game.description}</p>
         </div>
-        <div className="browser-game-stage">
-          <BrowserGameRenderer game={game} />
+        <div className="browser-game-start-area">
+          <Link href={`/games/${game.id}/play`} className="pixel-button browser-game-start-button">
+            START
+          </Link>
+          {game.componentId === 'snow-breakout' ? (
+            <Link href={`/games/${game.id}/play?start=boss`} className="pixel-button browser-game-boss-start-button">
+              ボスから挑戦
+            </Link>
+          ) : null}
         </div>
       </section>
     </SiteFrame>

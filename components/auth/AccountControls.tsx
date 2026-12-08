@@ -186,8 +186,9 @@ export function AccountControls() {
     pathname.startsWith('/products') ||
     pathname.startsWith('/tech-notes') ||
     pathname.startsWith('/kakaritsuke');
+  const isGamePlayPage = /^\/games\/[^/]+\/play$/.test(pathname);
 
-  if (isCorporatePage) return null;
+  if (isCorporatePage || isGamePlayPage) return null;
 
   return (
     <>

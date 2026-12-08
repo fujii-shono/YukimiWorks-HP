@@ -106,53 +106,64 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
     let active = true;
     let receivedState = false;
     let unsubscribe = () => {};
+    let initializationTimer = 0;
     const timeout = window.setTimeout(() => {
       if (!active || receivedState) return;
       setLoading(false);
       setError('ログイン状態を確認できませんでした。通信状態を確認して、もう一度お試しください。');
     }, FIREBASE_INITIALIZATION_TIMEOUT_MS);
 
-    try {
-      const services = getFirebaseServices();
-      if (!services) {
+    const initializeFirebase = () => {
+      if (!active) return;
+      try {
+        const services = getFirebaseServices();
+        if (!services) {
+          window.clearTimeout(timeout);
+          setLoading(false);
+          setAuthResolved(true);
+          setProfileResolved(true);
+          return;
+        }
+
+        unsubscribe = onAuthStateChanged(
+          services.auth,
+          (user) => {
+            if (!active) return;
+            receivedState = true;
+            window.clearTimeout(timeout);
+            setFirebaseUser(user);
+            setProfile(null);
+            setAuthResolved(true);
+            setProfileResolved(!user);
+            setProfileLoading(Boolean(user));
+            setError(null);
+            setLoading(false);
+          },
+          () => {
+            if (!active) return;
+            receivedState = true;
+            window.clearTimeout(timeout);
+            setLoading(false);
+            setError('ログイン状態を確認できませんでした。通信状態を確認して、もう一度お試しください。');
+          },
+        );
+      } catch {
         window.clearTimeout(timeout);
         setLoading(false);
-        setAuthResolved(true);
-        setProfileResolved(true);
-        return () => { active = false; };
+        setError('ログイン機能を初期化できませんでした。通信状態を確認して、もう一度お試しください。');
       }
+    };
 
-      unsubscribe = onAuthStateChanged(
-        services.auth,
-        (user) => {
-          if (!active) return;
-          receivedState = true;
-          window.clearTimeout(timeout);
-          setFirebaseUser(user);
-          setProfile(null);
-          setAuthResolved(true);
-          setProfileResolved(!user);
-          setProfileLoading(Boolean(user));
-          setError(null);
-          setLoading(false);
-        },
-        () => {
-          if (!active) return;
-          receivedState = true;
-          window.clearTimeout(timeout);
-          setLoading(false);
-          setError('ログイン状態を確認できませんでした。通信状態を確認して、もう一度お試しください。');
-        },
-      );
-    } catch {
-      window.clearTimeout(timeout);
-      setLoading(false);
-      setError('ログイン機能を初期化できませんでした。通信状態を確認して、もう一度お試しください。');
+    if (window.location.pathname.startsWith('/games/')) {
+      initializationTimer = window.setTimeout(initializeFirebase, 250);
+    } else {
+      initializeFirebase();
     }
 
     return () => {
       active = false;
       window.clearTimeout(timeout);
+      window.clearTimeout(initializationTimer);
       unsubscribe();
     };
   }, []);

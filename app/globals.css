@@ -5937,12 +5937,24 @@ html[data-event='sleep-warning'] .pixel-tint-frame::after {
   margin: 0 auto;
 }
 
-.browser-game-stage {
-  width: min(100%, 800px);
-  margin: 0 auto;
-  padding: 12px;
-  background: var(--site-surface-soft);
-  border: 1px solid var(--site-border);
+.browser-game-start-area {
+  display: grid;
+  min-height: 240px;
+  align-content: center;
+  gap: 16px;
+  place-items: center;
+}
+
+.browser-game-start-button {
+  min-width: 220px;
+  padding: 16px 28px;
+  font-size: 1.35rem;
+  text-align: center;
+}
+
+.browser-game-boss-start-button {
+  min-width: 220px;
+  text-align: center;
 }
 
 .browser-game-player {
@@ -5960,48 +5972,25 @@ html[data-event='sleep-warning'] .pixel-tint-frame::after {
   place-items: center;
 }
 
-.browser-game-expand-button {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 4;
-  display: grid;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  place-items: center;
-  color: var(--site-text);
-  font: 24px/1 var(--font-pixel);
-  background: color-mix(in srgb, var(--site-surface) 88%, transparent);
-  border: 1px solid var(--site-border);
-  box-shadow: 2px 2px 0 var(--site-shadow);
-  cursor: pointer;
-}
-
-.browser-game-expand-button:focus-visible {
-  outline: 2px solid var(--site-focus);
-  outline-offset: 2px;
-}
-
-.browser-game-player.is-expanded {
+.browser-game-play-page {
   position: fixed;
   inset: 0;
-  z-index: 400;
-  box-sizing: border-box;
   width: 100vw;
   height: 100dvh;
-  padding: 12px;
-  background: rgba(6, 8, 28, 0.96);
+  background: #000;
+  overflow: hidden;
 }
 
-.browser-game-player.is-expanded .browser-game-canvas-shell {
+.browser-game-play-page .browser-game-player,
+.browser-game-play-page .browser-game-canvas-shell {
+  width: 100%;
   height: 100%;
 }
 
-.browser-game-player.is-expanded .browser-game-expand-button {
-  top: max(12px, env(safe-area-inset-top));
-  right: auto;
-  left: max(12px, env(safe-area-inset-left));
+.browser-game-play-page .browser-game-canvas {
+  width: auto !important;
+  max-width: none !important;
+  height: 100dvh !important;
 }
 
 .browser-game-canvas {
@@ -6015,22 +6004,6 @@ html[data-event='sleep-warning'] .pixel-tint-frame::after {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-}
-
-.browser-game-debug-button {
-  margin-top: 10px;
-  padding: 8px 14px;
-  color: var(--site-text);
-  font: 14px/1.4 var(--font-pixel);
-  background: var(--site-surface);
-  border: 1px solid var(--site-border);
-  box-shadow: 2px 2px 0 var(--site-shadow);
-  cursor: pointer;
-}
-
-.browser-game-debug-button:focus-visible {
-  outline: 2px solid var(--site-focus);
-  outline-offset: 2px;
 }
 
 .detail-eyecatch {

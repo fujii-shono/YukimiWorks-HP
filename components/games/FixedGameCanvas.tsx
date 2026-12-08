@@ -50,7 +50,7 @@ export function FixedGameCanvas({
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const aspectRatio = logicalWidth / logicalHeight;
-  const viewportFitWidth = `calc(${(aspectRatio * 100).toFixed(4)}dvh - ${(aspectRatio * 48).toFixed(2)}px)`;
+  const viewportFitWidth = `${(aspectRatio * 100).toFixed(4)}dvh`;
 
   const draw = useCallback((frameTime: number) => {
     const canvas = canvasRef.current;

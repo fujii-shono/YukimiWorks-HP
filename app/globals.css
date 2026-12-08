@@ -5975,7 +5975,8 @@ html[data-event='sleep-warning'] .pixel-tint-frame::after {
 .browser-game-play-page {
   position: fixed;
   inset: 0;
-  width: 100vw;
+  width: 100%;
+  height: 100vh;
   height: 100dvh;
   background: #000;
   overflow: hidden;
@@ -5985,12 +5986,6 @@ html[data-event='sleep-warning'] .pixel-tint-frame::after {
 .browser-game-play-page .browser-game-canvas-shell {
   width: 100%;
   height: 100%;
-}
-
-.browser-game-play-page .browser-game-canvas {
-  width: auto !important;
-  max-width: none !important;
-  height: 100dvh !important;
 }
 
 .browser-game-canvas {

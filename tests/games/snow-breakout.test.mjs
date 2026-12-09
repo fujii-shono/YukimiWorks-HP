@@ -13,6 +13,7 @@ import {
   SNOW_BREAKOUT_BLOCK_HP,
   SNOW_BREAKOUT_BASE_BALL_SPEED,
   SNOW_BREAKOUT_COUNTERATTACK_SPEED,
+  SNOW_BREAKOUT_RAPID_REFLECTION_SPEED,
   SNOW_BREAKOUT_SCORE,
   ROAD_DURATION,
   ROAD_FIRST_ENEMY_SPAWN_DELAY,
@@ -374,7 +375,8 @@ test('ボスの短間隔連続ヒットは間隔が空いたらカウントを�
 });
 
 test('連続ヒット反射は少し加速した赤ボールを左右の斜め下へ返す', () => {
-  const speed = SNOW_BREAKOUT_BASE_BALL_SPEED * 1.18;
+  const speed = SNOW_BREAKOUT_RAPID_REFLECTION_SPEED;
+  assert.equal(speed, SNOW_BREAKOUT_BASE_BALL_SPEED * 1.3);
   const left = getBossDownwardReflectionVelocity(0.25, 0, speed);
   const right = getBossDownwardReflectionVelocity(0.75, 1, speed);
   assert.ok(left.x < 0 && right.x > 0);

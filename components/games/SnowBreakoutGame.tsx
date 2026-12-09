@@ -22,6 +22,7 @@ import {
   TUTORIAL_THREE_SURVIVAL_DURATION,
   SNOW_BREAKOUT_BLOCK_HP,
   SNOW_BREAKOUT_BASE_BALL_SPEED,
+  SNOW_BREAKOUT_RAPID_REFLECTION_SPEED,
   areTutorialEnemiesDefeated,
   circleIntersectsRect,
   getEaseOutCubicProgress,
@@ -150,7 +151,6 @@ const HEAVY_PRESENT_GRAVITY = 300;
 const HEAVY_PRESENT_LAUNCH_SPEED = 390;
 const BOSS_RAPID_HIT_INTERVAL = 2_500;
 const BOSS_RAPID_HIT_COUNT = 2;
-const BOSS_RAPID_REFLECTION_SPEED = SNOW_BREAKOUT_BASE_BALL_SPEED * 1.18;
 const BOSS_OWNED_BALL_PADDLE_LOCK_DISTANCE = 150;
 const PHASE_PADDLE_RETURN_DURATION = 1_200;
 const BOSS_VOLLEY_DURATION = 12_000;
@@ -3123,7 +3123,7 @@ function reflectRapidBossHitBall(state: GameState) {
   const reflected = getBossDownwardReflectionVelocity(
     Math.random(),
     Math.random(),
-    BOSS_RAPID_REFLECTION_SPEED,
+    SNOW_BREAKOUT_RAPID_REFLECTION_SPEED,
   );
   setBossOwnedBall(state, reflected.x, reflected.y, 'rapid');
   state.bossHitsSincePaddleReturn = 0;

@@ -11,6 +11,8 @@ import {
   BOSS_PHASE_THREE_BLOCK_LAYOUT,
   BOSS_PHASE_TWO_BLOCK_LAYOUT,
   BOSS_OWNED_BALL_PADDLE_LOCK_DISTANCE,
+  BOSS_CONTACT_DAMAGE_COOLDOWN,
+  BOSS_CONTACT_DAMAGE_ZONE_PADDING,
   ENEMY_HEART_DOWNWARD_REFLECT_CHANCE,
   SNOW_BREAKOUT_BLOCK_HP,
   SNOW_BREAKOUT_BASE_BALL_SPEED,
@@ -27,6 +29,7 @@ import {
   TUTORIAL_THREE_SURVIVAL_DURATION,
   areTutorialEnemiesDefeated,
   circleIntersectsRect,
+  canApplyBossContactDamage,
   getTutorialOneBossReaction,
   getBossDamage,
   getBossDanceRotation,
@@ -89,6 +92,7 @@ import {
   getSweptHorizontalCapsuleCollision,
   isStrictPaddleCenterHit,
   isPaddleGoldenHit,
+  isBallInBossContactDamageZone,
   shouldReflectHeartBallDownward,
   shouldReflectMagicProjectileAtPaddle,
   shouldPresentCollideWithTargets,
@@ -285,6 +289,32 @@ test('敵の特殊攻撃再使用は長い間隔を空け、ストッキング�
 test('ボスが投げたハートボールはバーで返されるまで衝突判定を持たない', () => {
   assert.equal(shouldApplyBossLaunchedBallCollision(true), false);
   assert.equal(shouldApplyBossLaunchedBallCollision(false), true);
+});
+
+test('ボス付近の同一攻撃弾接触は700msごとにダメージを許可する', () => {
+  assert.equal(BOSS_CONTACT_DAMAGE_COOLDOWN, 700);
+  assert.equal(canApplyBossContactDamage(1_699, 1_700), false);
+  assert.equal(canApplyBossContactDamage(1_700, 1_700), true);
+  assert.equal(canApplyBossContactDamage(1_000, 0), true);
+});
+
+test('ハートボールと複数の反射弾は独立したクールダウンを判定できる', () => {
+  const frameTime = 1_800;
+  const heartBallCooldownUntil = 1_700;
+  const reflectedBallACooldownUntil = 2_100;
+  const reflectedBallBCooldownUntil = 0;
+  assert.equal(canApplyBossContactDamage(frameTime, heartBallCooldownUntil), true);
+  assert.equal(canApplyBossContactDamage(frameTime, reflectedBallACooldownUntil), false);
+  assert.equal(canApplyBossContactDamage(frameTime, reflectedBallBCooldownUntil), true);
+});
+
+test('ハートボールがボス周辺72pxから離れたことを判定できる', () => {
+  const boss = { x: 100, y: 50, width: 320, height: 320 };
+  assert.equal(BOSS_CONTACT_DAMAGE_ZONE_PADDING, 72);
+  assert.equal(isBallInBossContactDamageZone(18, 200, 10, boss), true);
+  assert.equal(isBallInBossContactDamageZone(17, 200, 10, boss), false);
+  assert.equal(isBallInBossContactDamageZone(500, 200, 10, boss), true);
+  assert.equal(isBallInBossContactDamageZone(503, 200, 10, boss), false);
 });
 
 test('所有ボールによるバー下限はブロックが残る下向き返球時だけ使う', () => {

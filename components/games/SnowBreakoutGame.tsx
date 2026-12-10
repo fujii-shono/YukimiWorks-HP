@@ -12,6 +12,7 @@ import {
   BOSS_PHASE_THREE_BLOCK_LAYOUT,
   BOSS_PHASE_TWO_BLOCK_LAYOUT,
   BOSS_OWNED_BALL_PADDLE_LOCK_DISTANCE,
+  BOSS_CONTACT_DAMAGE_COOLDOWN,
   ROAD_DURATION,
   ROAD_FIRST_ENEMY_SPAWN_DELAY,
   ROAD_ENEMY_FADE_DURATION,
@@ -27,6 +28,7 @@ import {
   SNOW_BREAKOUT_RAPID_REFLECTION_SPEED,
   areTutorialEnemiesDefeated,
   circleIntersectsRect,
+  canApplyBossContactDamage,
   getEaseOutCubicProgress,
   getEaseInCubicProgress,
   getBossDefeatTiltRadians,
@@ -88,6 +90,7 @@ import {
   getSnowBreakoutDamage,
   getSnowBreakoutEnemyDefeatScore,
   isPaddleGoldenHit,
+  isBallInBossContactDamageZone,
   isTutorialOneComplete,
   reduceSnowBreakoutPlayerHp,
   resolvePaddleReturnVelocity,
@@ -261,6 +264,7 @@ type Ball = {
   goldenUntil: number;
   counterattack: boolean;
   rapidReflection: boolean;
+  bossContactDamageUntil: number;
 };
 
 type Block = Rect & {
@@ -359,6 +363,7 @@ type RoadProjectile = {
   rotation: number;
   friendly: boolean;
   paddleContactLocked: boolean;
+  bossContactDamageUntil: number;
   attackLockedUntilPaddle?: boolean;
   fadingStartedAt?: number;
 };
@@ -596,6 +601,7 @@ function createGameState(width: number, height: number, frameTime = 0): GameStat
       goldenUntil: 0,
       counterattack: false,
       rapidReflection: false,
+      bossContactDamageUntil: 0,
     },
     blocks: [],
     piercedRects: [],
@@ -998,6 +1004,7 @@ function loseBall(state: GameState, frameTime: number) {
   clearBossOwnedBall(state);
   state.bossHitsSincePaddleReturn = 0;
   state.bossLastHeartHitAt = 0;
+  state.ball.bossContactDamageUntil = 0;
   state.paddleContactLocked = false;
   state.paddleSweeps = [];
   state.ball.velocityX = 0;
@@ -1518,6 +1525,7 @@ function shiftPausedCombatTimers(state: GameState, pause: number) {
   }
   for (const projectile of state.roadProjectiles) {
     if (projectile.fadingStartedAt !== undefined) projectile.fadingStartedAt += pause;
+    if (projectile.bossContactDamageUntil > 0) projectile.bossContactDamageUntil += pause;
   }
   for (const block of state.blocks) {
     if (block.shakeUntil > 0) block.shakeUntil += pause;
@@ -1541,6 +1549,7 @@ function shiftPausedCombatTimers(state: GameState, pause: number) {
   if (state.bossDesperationActiveAt > 0) state.bossDesperationActiveAt += pause;
   if (state.bossDesperationSpawnedAt > 0) state.bossDesperationSpawnedAt += pause;
   if (state.bossLastHeartHitAt > 0) state.bossLastHeartHitAt += pause;
+  if (state.ball.bossContactDamageUntil > 0) state.ball.bossContactDamageUntil += pause;
   if (state.starReflectUntil > 0) state.starReflectUntil += pause;
   state.lastPaddleMoveTime += pause;
 }
@@ -2060,6 +2069,7 @@ function startBossIntro(state: GameState, frameTime: number) {
   state.bossHp = BOSS_MAX_HP;
   state.bossDisplayedHp = 0;
   state.bossPhase = 0;
+  state.ball.bossContactDamageUntil = 0;
   state.bossMessage = null;
   state.blocks = [];
   fadeOutCombatants(state, frameTime, true);
@@ -2109,6 +2119,7 @@ function launchBossIcicleVolley(state: GameState, frameTime: number) {
       rotation: angle - Math.PI / 2,
       friendly: false,
       paddleContactLocked: false,
+      bossContactDamageUntil: 0,
     });
   }
 }
@@ -2156,6 +2167,7 @@ function resetBossPhaseAttacks(state: GameState, frameTime: number) {
 function enterBossPhase(state: GameState, phase: 2 | 3, frameTime: number) {
   state.bossPhase = phase;
   state.bossPhaseStartedAt = frameTime;
+  state.ball.bossContactDamageUntil = 0;
   state.blockSpawnStartedAt = 0;
   state.blocks = [];
   resetBossPhaseAttacks(state, frameTime);
@@ -2301,6 +2313,7 @@ function fireRoadEnemyAttack(state: GameState, enemy: RoadEnemy, frameTime: numb
         rotation: 0,
         friendly: false,
         paddleContactLocked: false,
+        bossContactDamageUntil: 0,
       });
     }
     return;
@@ -2317,6 +2330,7 @@ function fireRoadEnemyAttack(state: GameState, enemy: RoadEnemy, frameTime: numb
       rotation: 0,
       friendly: false,
       paddleContactLocked: false,
+      bossContactDamageUntil: 0,
     });
     return;
   }
@@ -2332,6 +2346,7 @@ function fireRoadEnemyAttack(state: GameState, enemy: RoadEnemy, frameTime: numb
       rotation: Math.atan2(velocity.y, velocity.x) - Math.PI / 2,
       friendly: false,
       paddleContactLocked: false,
+      bossContactDamageUntil: 0,
     });
   }
 }
@@ -2380,6 +2395,9 @@ function updateRoadProjectiles(
 ) {
   const updateStartedAtResetVersion = state.attackResetVersion;
   const paddleRotation = getPaddleRotation(state, frameTime);
+  const bossContactRect = state.phase === 'boss-playing'
+    ? getCharacterRect(state, frameTime)
+    : null;
   const remaining: RoadProjectile[] = [];
 
   for (const projectile of state.roadProjectiles) {
@@ -2391,6 +2409,19 @@ function updateRoadProjectiles(
     projectile.x += projectile.velocityX * deltaTime;
     projectile.y += projectile.velocityY * deltaTime;
     if (projectile.kind === 'snowflake') projectile.rotation += deltaTime * 5;
+    if (
+      projectile.kind === 'magic' &&
+      bossContactRect !== null &&
+      projectile.bossContactDamageUntil > 0 &&
+      !isBallInBossContactDamageZone(
+        projectile.x,
+        projectile.y,
+        projectileRadius,
+        bossContactRect,
+      )
+    ) {
+      projectile.bossContactDamageUntil = 0;
+    }
 
     if (projectile.kind === 'magic') {
       if (projectile.x - projectileRadius < 0) {
@@ -2494,13 +2525,20 @@ function updateRoadProjectiles(
         break;
       }
       if (!bouncedOffBlock && state.phase === 'boss-playing') {
-        const boss = getCharacterRect(state, frameTime);
+        const boss = bossContactRect ?? getCharacterRect(state, frameTime);
         if (circleIntersectsRect(projectile.x, projectile.y, projectileRadius, boss)) {
-          damageBoss(state, getBossDamage('magic'), frameTime);
-          if (!shouldCommitProjectileUpdate(
-            updateStartedAtResetVersion,
-            state.attackResetVersion,
-          )) return;
+          const damageAllowed = canApplyBossContactDamage(
+            frameTime,
+            projectile.bossContactDamageUntil,
+          );
+          if (damageAllowed) {
+            projectile.bossContactDamageUntil = frameTime + BOSS_CONTACT_DAMAGE_COOLDOWN;
+            damageBoss(state, getBossDamage('magic'), frameTime);
+            if (!shouldCommitProjectileUpdate(
+              updateStartedAtResetVersion,
+              state.attackResetVersion,
+            )) return;
+          }
           const collision = getCircleRectCollision(projectile, projectileRadius, boss);
           if (collision) {
             projectile.x += collision.normalX * (collision.penetration + 0.5);
@@ -3005,6 +3043,7 @@ function updateBossPhase(
       rotation: 0,
       friendly: false,
       paddleContactLocked: false,
+      bossContactDamageUntil: 0,
     });
     state.bossNextIcicleAt = frameTime + BOSS_FALLING_ICICLE_INTERVAL;
   }
@@ -3094,7 +3133,7 @@ function updateBossPhase(
     hasGap &&
     frameTime >= state.bossNextIcicleAt
   ) {
-    state.roadProjectiles.push({ kind: 'icicle', x: 35 + Math.random() * (viewport.width - 70), y: -50, velocityX: 0, velocityY: 210, rotation: 0, friendly: false, paddleContactLocked: false });
+    state.roadProjectiles.push({ kind: 'icicle', x: 35 + Math.random() * (viewport.width - 70), y: -50, velocityX: 0, velocityY: 210, rotation: 0, friendly: false, paddleContactLocked: false, bossContactDamageUntil: 0 });
     state.bossNextIcicleAt = frameTime + BOSS_ICICLE_INTERVAL;
   }
 
@@ -3305,6 +3344,13 @@ function updateBall(state: GameState, viewport: GameCanvasViewport, frameTime: n
   }
 
   const bossRect = getCharacterRect(state, frameTime);
+  if (
+    state.phase === 'boss-playing' &&
+    ball.bossContactDamageUntil > 0 &&
+    !isBallInBossContactDamageZone(ball.x, ball.y, BALL_RADIUS, bossRect)
+  ) {
+    ball.bossContactDamageUntil = 0;
+  }
   if (state.phase === 'tutorial-one-playing' && isTutorialOneComplete(state.blocks)) {
     completeTutorialOne(state, frameTime, TUTORIAL_ONE_CLEAR_MESSAGE, false);
     return;
@@ -3347,8 +3393,15 @@ function updateBall(state: GameState, viewport: GameCanvasViewport, frameTime: n
       const collision = getCircleRectCollision(ball, BALL_RADIUS, bossRect);
       if (collision) {
         separateAndBounce(ball, bossRect, collision);
+        const damageAllowed = canApplyBossContactDamage(
+          frameTime,
+          ball.bossContactDamageUntil,
+        );
         const phaseBeforeDamage = state.bossPhase;
-        damageBoss(state, getBossDamage(ball.golden ? 'golden' : 'heart'), frameTime);
+        if (damageAllowed) {
+          ball.bossContactDamageUntil = frameTime + BOSS_CONTACT_DAMAGE_COOLDOWN;
+          damageBoss(state, getBossDamage(ball.golden ? 'golden' : 'heart'), frameTime);
+        }
         if (state.phase === 'boss-playing') {
           const returned = getBossDownwardReflectionVelocity(
             Math.random(),
@@ -3358,6 +3411,7 @@ function updateBall(state: GameState, viewport: GameCanvasViewport, frameTime: n
           setBossOwnedBall(state, returned.x, returned.y, 'normal');
         }
         if (
+          damageAllowed &&
           state.phase === 'boss-playing' &&
           state.bossPhase === phaseBeforeDamage &&
           state.bossBallTakeActiveAt === 0

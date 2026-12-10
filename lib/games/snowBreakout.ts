@@ -30,6 +30,8 @@ export const BOSS_DESPERATION_HP_THRESHOLD = 15;
 export const BOSS_MUSIC_STUN_DURATION = 300;
 export const BOSS_BARRIER_Y = 264;
 export const BOSS_OWNED_BALL_PADDLE_LOCK_DISTANCE = 110;
+export const BOSS_CONTACT_DAMAGE_COOLDOWN = 700;
+export const BOSS_CONTACT_DAMAGE_ZONE_PADDING = 72;
 export const SNOW_BREAKOUT_BASE_BALL_SPEED = 420;
 export const SNOW_BREAKOUT_COUNTERATTACK_SPEED = SNOW_BREAKOUT_BASE_BALL_SPEED * 1.5;
 export const SNOW_BREAKOUT_RAPID_REFLECTION_SPEED = SNOW_BREAKOUT_BASE_BALL_SPEED * 1.3;
@@ -702,6 +704,25 @@ export function circleIntersectsRect(
   const deltaX = circleX - nearestX;
   const deltaY = circleY - nearestY;
   return deltaX * deltaX + deltaY * deltaY <= radius * radius;
+}
+
+export function isBallInBossContactDamageZone(
+  ballX: number,
+  ballY: number,
+  ballRadius: number,
+  boss: Rect,
+  padding = BOSS_CONTACT_DAMAGE_ZONE_PADDING,
+) {
+  return circleIntersectsRect(ballX, ballY, ballRadius, {
+    x: boss.x - padding,
+    y: boss.y - padding,
+    width: boss.width + padding * 2,
+    height: boss.height + padding * 2,
+  });
+}
+
+export function canApplyBossContactDamage(frameTime: number, cooldownUntil: number) {
+  return cooldownUntil <= 0 || frameTime >= cooldownUntil;
 }
 
 function rectanglesOverlap(first: Rect, second: Rect) {

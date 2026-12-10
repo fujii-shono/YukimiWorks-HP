@@ -28,6 +28,8 @@ export const SNOW_BREAKOUT_BLOCK_HP: Record<SnowBreakoutBlockKind, number> = {
 export const BOSS_HITS_PER_COUNTERATTACK = 5;
 export const BOSS_DESPERATION_HP_THRESHOLD = 15;
 export const BOSS_MUSIC_STUN_DURATION = 300;
+export const BOSS_BARRIER_Y = 264;
+export const BOSS_OWNED_BALL_PADDLE_LOCK_DISTANCE = 110;
 export const SNOW_BREAKOUT_BASE_BALL_SPEED = 420;
 export const SNOW_BREAKOUT_COUNTERATTACK_SPEED = SNOW_BREAKOUT_BASE_BALL_SPEED * 1.5;
 export const SNOW_BREAKOUT_RAPID_REFLECTION_SPEED = SNOW_BREAKOUT_BASE_BALL_SPEED * 1.3;
@@ -106,16 +108,16 @@ function createBossBlockRow(
 }
 
 export const BOSS_PHASE_ONE_BLOCK_LAYOUT = [
-  ...createBossBlockRow('ggvgg', 322),
-  ...createBossBlockRow('pp pp', 382),
+  ...createBossBlockRow('ggvgg', 300),
+  ...createBossBlockRow('pp pp', 350),
 ] as const;
 export const BOSS_PHASE_TWO_BLOCK_LAYOUT = [
-  ...createBossBlockRow('vvvvv', 322),
-  ...createBossBlockRow('gg gg', 382),
+  ...createBossBlockRow('vvvvv', 300),
+  ...createBossBlockRow('gg gg', 350),
 ] as const;
 export const BOSS_PHASE_THREE_BLOCK_LAYOUT = [
-  ...createBossBlockRow('vsssv', 322),
-  ...createBossBlockRow('gvvvg', 382),
+  ...createBossBlockRow('vsssv', 300),
+  ...createBossBlockRow('gvvvg', 350),
 ] as const;
 
 export function getBossPhase(hitPoints: number) {
@@ -736,9 +738,11 @@ export function getPaddleFollowTarget(
   paddleHeight: number,
   blockedRects: Rect[],
 ) {
+  const clampedPointerX = Math.max(paddleWidth / 2, Math.min(fieldWidth - paddleWidth / 2, pointerX));
+  const clampedPointerY = Math.max(paddleHeight / 2, Math.min(fieldHeight - paddleHeight / 2, pointerY));
   const target: Rect = {
-    x: pointerX - paddleWidth / 2,
-    y: pointerY - paddleHeight / 2,
+    x: clampedPointerX - paddleWidth / 2,
+    y: clampedPointerY - paddleHeight / 2,
     width: paddleWidth,
     height: paddleHeight,
   };

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BOSS_MAX_HP,
+  BOSS_BARRIER_Y,
   BOSS_DESPERATION_HP_THRESHOLD,
   BOSS_ICICLE_INTERVAL,
   BOSS_DANCE_WAVE_DURATION,
@@ -9,6 +10,7 @@ import {
   BOSS_PHASE_ONE_BLOCK_LAYOUT,
   BOSS_PHASE_THREE_BLOCK_LAYOUT,
   BOSS_PHASE_TWO_BLOCK_LAYOUT,
+  BOSS_OWNED_BALL_PADDLE_LOCK_DISTANCE,
   ENEMY_HEART_DOWNWARD_REFLECT_CHANCE,
   SNOW_BREAKOUT_BLOCK_HP,
   SNOW_BREAKOUT_BASE_BALL_SPEED,
@@ -147,6 +149,9 @@ test('ボス各段階のブロック配置は指定された9個と10個を持�
   assert.equal(BOSS_PHASE_TWO_BLOCK_LAYOUT.length, 9);
   assert.equal(BOSS_PHASE_THREE_BLOCK_LAYOUT.length, 10);
   assert.equal(BOSS_PHASE_THREE_BLOCK_LAYOUT.filter((block) => block.kind === 'star').length, 3);
+  assert.equal(Math.max(...BOSS_PHASE_ONE_BLOCK_LAYOUT.map((block) => block.y + block.height)), 392);
+  assert.equal(BOSS_BARRIER_Y, 264);
+  assert.equal(BOSS_OWNED_BALL_PADDLE_LOCK_DISTANCE, 110);
 });
 
 test('特殊攻撃は予告済みの攻撃タイミングだけで使用できる', () => {
@@ -653,10 +658,11 @@ test('強化ボールは通常ブロックに2ダメージを与える', () => {
   assert.equal(getSnowBreakoutDamage('violet', true), 2);
 });
 
-test('バーは有効なポインター位置へ完全追従し、画面外とブロック上では追従しない', () => {
+test('バーは画面外方向のポインターをCanvas端へ収め、ブロック上では追従しない', () => {
   const blocks = [{ x: 200, y: 200, width: 84, height: 42 }];
   assert.deepEqual(getPaddleFollowTarget(270, 700, 540, 800, 112, 20, blocks), { x: 214, y: 690 });
-  assert.equal(getPaddleFollowTarget(20, 700, 540, 800, 112, 20, blocks), null);
+  assert.deepEqual(getPaddleFollowTarget(-120, 900, 540, 800, 112, 20, blocks), { x: 0, y: 780 });
+  assert.deepEqual(getPaddleFollowTarget(900, -100, 540, 800, 112, 20, blocks), { x: 428, y: 0 });
   assert.equal(getPaddleFollowTarget(240, 220, 540, 800, 112, 20, blocks), null);
 });
 
@@ -675,7 +681,7 @@ test('追従先が禁止領域でも現在の高さで安全な横方向へは�
 test('スマートフォン操作は指の絶対位置ではなく移動量だけをバーへ加える', () => {
   const target = getPaddleDeltaTarget(214, 690, 18, -24, 540, 800, 112, 20, []);
   assert.deepEqual(target, { x: 232, y: 666 });
-  assert.equal(getPaddleDeltaTarget(4, 690, -18, 0, 540, 800, 112, 20, []), null);
+  assert.deepEqual(getPaddleDeltaTarget(4, 690, -18, 0, 540, 800, 112, 20, []), { x: 0, y: 690 });
 });
 
 test('プレイヤーHPはミスごとに1減り、0未満にならない', () => {

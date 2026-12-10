@@ -4,12 +4,14 @@ import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent 
 import { FixedGameCanvas, type GameCanvasViewport } from '@/components/games/FixedGameCanvas';
 import {
   BOSS_MAX_HP,
+  BOSS_BARRIER_Y,
   BOSS_ICICLE_INTERVAL,
   BOSS_DANCE_WAVE_DURATION,
   BOSS_MUSIC_STUN_DURATION,
   BOSS_PHASE_ONE_BLOCK_LAYOUT,
   BOSS_PHASE_THREE_BLOCK_LAYOUT,
   BOSS_PHASE_TWO_BLOCK_LAYOUT,
+  BOSS_OWNED_BALL_PADDLE_LOCK_DISTANCE,
   ROAD_DURATION,
   ROAD_FIRST_ENEMY_SPAWN_DELAY,
   ROAD_ENEMY_FADE_DURATION,
@@ -139,7 +141,6 @@ const CHARACTER_HEIGHT = 320;
 const CHARACTER_BASE_Y = -20;
 const BOSS_MESSAGE_DURATION = 2_200;
 const BOSS_HP_FILL_DURATION = 2_000;
-const BOSS_BARRIER_Y = 286;
 const BOSS_BARRIER_HEIGHT = 34;
 const BOSS_PRESENT_DURATION = 12_000;
 const BOSS_SKILL_DURATION = 12_000;
@@ -151,7 +152,6 @@ const HEAVY_PRESENT_GRAVITY = 300;
 const HEAVY_PRESENT_LAUNCH_SPEED = 390;
 const BOSS_RAPID_HIT_INTERVAL = 2_500;
 const BOSS_RAPID_HIT_COUNT = 2;
-const BOSS_OWNED_BALL_PADDLE_LOCK_DISTANCE = 150;
 const PHASE_PADDLE_RETURN_DURATION = 1_200;
 const BOSS_VOLLEY_DURATION = 12_000;
 const BOSS_VOLLEY_INTERVAL = 3_000;
@@ -4490,11 +4490,15 @@ function drawPaddleStatusOverlay(
 }
 
 function getPointerPosition(
-  event: ReactPointerEvent<HTMLCanvasElement>,
+  event: ReactPointerEvent<HTMLElement>,
   logicalWidth: number,
   logicalHeight: number,
 ) {
-  const rect = event.currentTarget.getBoundingClientRect();
+  const canvas = event.currentTarget.matches('.browser-game-canvas')
+    ? event.currentTarget
+    : event.currentTarget.querySelector<HTMLCanvasElement>('.browser-game-canvas');
+  if (!canvas) return null;
+  const rect = canvas.getBoundingClientRect();
   return {
     x: ((event.clientX - rect.left) / rect.width) * logicalWidth,
     y: ((event.clientY - rect.top) / rect.height) * logicalHeight,
@@ -4729,9 +4733,10 @@ export function SnowBreakoutGame({
     drawPauseOverlay(context, state, viewport);
   }, []);
 
-  const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLCanvasElement>) => {
+  const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
     const point = getPointerPosition(event, logicalWidth, logicalHeight);
+    if (!point) return;
     const browserFrameTime = performance.now();
     const state = stateRef.current;
 
@@ -4800,7 +4805,7 @@ export function SnowBreakoutGame({
     event.preventDefault();
   }, [logicalHeight, logicalWidth]);
 
-  const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLCanvasElement>) => {
+  const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     const state = stateRef.current;
     if (state.paused) return;
     const isMouse = event.pointerType === 'mouse';
@@ -4808,6 +4813,7 @@ export function SnowBreakoutGame({
     if (!isMouse && state.activePointerId !== event.pointerId) return;
 
     const point = getPointerPosition(event, logicalWidth, logicalHeight);
+    if (!point) return;
     if (isMouse) {
       state.mouseTargetX = point.x;
       state.mouseTargetY = point.y;
@@ -4831,7 +4837,7 @@ export function SnowBreakoutGame({
     event.preventDefault();
   }, [logicalHeight, logicalWidth]);
 
-  const handlePointerEnd = useCallback((event: ReactPointerEvent<HTMLCanvasElement>) => {
+  const handlePointerEnd = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (stateRef.current.activePointerId !== event.pointerId) return;
     stateRef.current.activePointerId = null;
     stateRef.current.lastTouchX = null;
@@ -4842,10 +4848,11 @@ export function SnowBreakoutGame({
     event.preventDefault();
   }, []);
 
-  const handlePointerEnter = useCallback((event: ReactPointerEvent<HTMLCanvasElement>) => {
+  const handlePointerEnter = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (event.pointerType !== 'mouse') return;
     if (stateRef.current.paused) return;
     const point = getPointerPosition(event, logicalWidth, logicalHeight);
+    if (!point) return;
     stateRef.current.mouseInside = true;
     stateRef.current.mouseTargetX = point.x;
     stateRef.current.mouseTargetY = point.y;
@@ -4859,7 +4866,7 @@ export function SnowBreakoutGame({
     );
   }, [logicalHeight, logicalWidth]);
 
-  const handlePointerLeave = useCallback((event: ReactPointerEvent<HTMLCanvasElement>) => {
+  const handlePointerLeave = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (event.pointerType === 'mouse') {
       stateRef.current.mouseInside = false;
       stateRef.current.mouseTargetX = null;
@@ -4871,18 +4878,22 @@ export function SnowBreakoutGame({
   }, []);
 
   return (
-    <FixedGameCanvas
-      logicalWidth={logicalWidth}
-      logicalHeight={logicalHeight}
-      ariaLabel="サンタ・クレースの挑戦。スマートフォンではドラッグまたはスワイプの移動量に合わせて、PCではCanvas内のマウス位置にバーが追従します。"
-      render={render}
-      continuous
+    <div
+      className="browser-game-input-surface"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerEnd}
       onPointerCancel={handlePointerEnd}
       onPointerEnter={handlePointerEnter}
       onPointerLeave={handlePointerLeave}
-    />
+    >
+      <FixedGameCanvas
+        logicalWidth={logicalWidth}
+        logicalHeight={logicalHeight}
+        ariaLabel="サンタ・クレースの挑戦。スマートフォンではゲーム画面の黒背景を含むドラッグまたはスワイプの移動量に合わせて、PCではゲーム画面全体のマウス位置にバーが追従します。"
+        render={render}
+        continuous
+      />
+    </div>
   );
 }

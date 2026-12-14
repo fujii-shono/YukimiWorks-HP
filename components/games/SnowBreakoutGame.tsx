@@ -3514,7 +3514,7 @@ function updateGame(state: GameState, viewport: GameCanvasViewport, frameTime: n
     updateSnow(state, viewport.width, viewport.height, deltaTime);
     updatePhasePaddleReturn(state, frameTime);
   }
-  if (!respawnPaused && !phasePaddleReturning &&
+  if (canControlPaddleWithPointer(state.phase) && !respawnPaused && !phasePaddleReturning &&
     frameTime >= state.paddleFrozenUntil &&
     state.paddleResumePending &&
     state.mouseInside &&
@@ -3530,7 +3530,7 @@ function updateGame(state: GameState, viewport: GameCanvasViewport, frameTime: n
       frameTime,
       false,
     );
-  } else if (!respawnPaused && !phasePaddleReturning &&
+  } else if (canControlPaddleWithPointer(state.phase) && !respawnPaused && !phasePaddleReturning &&
     frameTime < state.paddleSlowedUntil &&
     state.mouseInside &&
     state.mouseTargetX !== null &&
@@ -4833,6 +4833,20 @@ function pointIsInsideRect(point: { x: number; y: number }, rect: Rect) {
     && point.y <= rect.y + rect.height;
 }
 
+function canControlPaddleWithPointer(phase: GamePhase) {
+  return phase !== 'ready' && phase !== 'won' && phase !== 'lost';
+}
+
+function getGamePointerCursor(state: GameState, point: { x: number; y: number }) {
+  if (state.phase === 'ready') return 'pointer';
+  if (
+    state.phase === 'won' &&
+    (state.debugRun || pointIsInsideRect(point, RANKING_BUTTON_RECT) || pointIsInsideRect(point, SKIP_RANKING_BUTTON_RECT))
+  ) return 'pointer';
+  if (state.phase === 'lost' && pointIsInsideRect(point, RETRY_BUTTON_RECT)) return 'pointer';
+  return 'default';
+}
+
 function readPendingRankingResult() {
   try {
     const stored = window.sessionStorage.getItem(PENDING_RANKING_STORAGE_KEY);
@@ -5284,6 +5298,8 @@ export function SnowBreakoutGame({
 
     const point = getPointerPosition(event, logicalWidth, logicalHeight);
     if (!point) return;
+    if (isMouse) event.currentTarget.style.cursor = getGamePointerCursor(state, point);
+    if (!canControlPaddleWithPointer(state.phase)) return;
     recordPointerSample(point);
     if (isMouse) {
       state.mouseTargetX = point.x;
@@ -5327,6 +5343,8 @@ export function SnowBreakoutGame({
     stateRef.current.mouseInside = true;
     stateRef.current.mouseTargetX = point.x;
     stateRef.current.mouseTargetY = point.y;
+    event.currentTarget.style.cursor = getGamePointerCursor(stateRef.current, point);
+    if (!canControlPaddleWithPointer(stateRef.current.phase)) return;
     followPointer(
       stateRef.current,
       point,
@@ -5339,6 +5357,7 @@ export function SnowBreakoutGame({
 
   const handlePointerLeave = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (event.pointerType === 'mouse') {
+      event.currentTarget.style.cursor = 'default';
       stateRef.current.mouseInside = false;
       stateRef.current.mouseTargetX = null;
       stateRef.current.mouseTargetY = null;

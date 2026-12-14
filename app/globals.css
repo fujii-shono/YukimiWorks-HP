@@ -6011,6 +6011,7 @@ html[data-event='sleep-warning'] .pixel-tint-frame::after {
   min-width: 0;
   min-height: 0;
   place-items: center;
+  cursor: default;
   touch-action: none;
   overscroll-behavior: none;
 }

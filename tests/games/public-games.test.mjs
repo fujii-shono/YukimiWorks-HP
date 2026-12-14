@@ -54,3 +54,11 @@ test('開始画面にバーの操作と強化・返球方向の説明を表示�
   assert.match(snowBreakoutSource, /バーの真ん中に当てるとパワーアップするよ/);
   assert.match(snowBreakoutSource, /ボールを返す瞬間にバーを動かすと返球方向を制御できるよ/);
 });
+
+test('開始前と終了後はバーを追従させず、Canvas内ボタン上ではクリック可能なカーソルにする', () => {
+  assert.match(snowBreakoutSource, /function canControlPaddleWithPointer[\s\S]*phase !== 'ready'[\s\S]*phase !== 'won'[\s\S]*phase !== 'lost'/);
+  assert.match(snowBreakoutSource, /canControlPaddleWithPointer\(state\.phase\) && !respawnPaused/);
+  assert.match(snowBreakoutSource, /if \(!canControlPaddleWithPointer\(state\.phase\)\) return;/);
+  assert.match(snowBreakoutSource, /pointIsInsideRect\(point, RANKING_BUTTON_RECT\)/);
+  assert.match(snowBreakoutSource, /event\.currentTarget\.style\.cursor = getGamePointerCursor/);
+});

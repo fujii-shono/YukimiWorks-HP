@@ -1,7 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useFirebaseAuth } from '@/components/auth/FirebaseAuthProvider';
 import { FixedGameCanvas, type GameCanvasViewport } from '@/components/games/FixedGameCanvas';
+import { SnowBreakoutRankingDialog } from '@/components/games/SnowBreakoutRankingDialog';
 import {
   BOSS_MAX_HP,
   BOSS_BARRIER_Y,
@@ -61,6 +63,7 @@ import {
   shouldForceBallBelowBarrier,
   getBossPhase,
   getBallSpeedAfterPaddleReturn,
+  getRetryLaunchVelocity,
   getAcceleratedRoadEnemySpawnAt,
   getRoadEnemySpawnInterval,
   getRoadOpeningEnemyPositions,
@@ -110,6 +113,14 @@ import {
   type Rect,
   type SnowBreakoutBlockKind,
 } from '@/lib/games/snowBreakout';
+import {
+  GAME_RANKING_MODES,
+  GAME_RETRY_COIN_COST,
+  type GamePointerSample,
+  type GameRunTicket,
+  type GameScoreEvent,
+  type PendingGameRankingResult,
+} from '@/lib/games/rankings';
 
 const PADDLE_WIDTH = 112;
 const PADDLE_HEIGHT = 20;
@@ -173,9 +184,15 @@ const BOSS_DEFEAT_TILT_DURATION = 1_000;
 const BOSS_DEFEAT_MESSAGE_AT = BOSS_DEFEAT_TILT_START_AT + BOSS_DEFEAT_TILT_DURATION;
 const BOSS_DEFEAT_TILT_RADIANS = Math.PI / 24;
 const RETRY_BUTTON_RECT = { x: 150, y: 650, width: 240, height: 58 };
+const RANKING_BUTTON_RECT = { x: 120, y: 535, width: 300, height: 58 };
+const SKIP_RANKING_BUTTON_RECT = { x: 150, y: 610, width: 240, height: 48 };
 const PAUSE_BUTTON_RECT = { x: 493, y: 8, width: 36, height: 22 };
 const SCORE_POPUP_DURATION = 900;
 const BOSS_SCORE_POPUP_DURATION = 1_800;
+const PENDING_RANKING_STORAGE_KEY = 'yukimi:snow-breakout:pending-ranking:v1';
+const PENDING_RETRY_STORAGE_KEY = 'yukimi:snow-breakout:pending-retry:v1';
+const OPEN_ACCOUNT_EVENT = 'yukimi:open-account';
+const CLOSE_ACCOUNT_EVENT = 'yukimi:close-account';
 
 type AssetKey =
   | 'ball'
@@ -185,6 +202,7 @@ type AssetKey =
   | 'blockViolet'
   | 'blockVioletStar'
   | 'character'
+  | 'coin'
   | 'enemyGingerbread'
   | 'enemyStocking'
   | 'heart'
@@ -207,6 +225,7 @@ const ASSET_SOURCES: Record<AssetKey, string> = {
   blockViolet: `${GAME_ASSET_BASE}/block_violet.png`,
   blockVioletStar: `${GAME_ASSET_BASE}/block_violet_star.png`,
   character: `${GAME_ASSET_BASE}/character.png`,
+  coin: '/icons/user/coin.png',
   enemyGingerbread: `${GAME_ASSET_BASE}/enemy_gingerbread.png`,
   enemyStocking: `${GAME_ASSET_BASE}/enemy_stocking.png`,
   heart: `${GAME_ASSET_BASE}/heart.png`,
@@ -407,6 +426,7 @@ type GameState = {
   attackResetVersion: number;
   nextRoadEnemyIndex: number;
   score: number;
+  scoreEvents: GameScoreEvent[];
   scorePopups: ScorePopup[];
   nextScorePopupId: number;
   runElapsedMs: number;
@@ -424,6 +444,7 @@ type GameState = {
   mouseTargetX: number | null;
   mouseTargetY: number | null;
   countdownUntil: number;
+  retryLaunchTargetsBlock: boolean;
   playerHp: number;
   bossHitsSincePaddleReturn: number;
   bossLastHeartHitAt: number;
@@ -492,6 +513,15 @@ type GameState = {
   snowflakes: Snowflake[];
 };
 
+type PendingRetryState = {
+  version: 1;
+  retryId: string;
+  gameState: GameState;
+  ticket: GameRunTicket | null;
+  pointerSamples: GamePointerSample[];
+  savedAt: number;
+};
+
 type Collision = {
   normalX: number;
   normalY: number;
@@ -552,6 +582,7 @@ function createGameState(width: number, height: number, frameTime = 0): GameStat
     attackResetVersion: 0,
     nextRoadEnemyIndex: 2,
     score: 0,
+    scoreEvents: [],
     scorePopups: [],
     nextScorePopupId: 0,
     runElapsedMs: 0,
@@ -569,6 +600,7 @@ function createGameState(width: number, height: number, frameTime = 0): GameStat
     mouseTargetX: null,
     mouseTargetY: null,
     countdownUntil: 0,
+    retryLaunchTargetsBlock: false,
     playerHp: 3,
     bossHitsSincePaddleReturn: 0,
     bossLastHeartHitAt: 0,
@@ -655,7 +687,7 @@ function getGameFrameTime(state: GameState, browserFrameTime: number) {
 
 function awardScore(
   state: GameState,
-  value: number,
+  value: GameScoreEvent['value'],
   x: number,
   y: number,
   frameTime: number,
@@ -673,6 +705,7 @@ function awardScore(
     : Math.ceil(simultaneousIndex / 2) * (simultaneousIndex % 2 === 1 ? -24 : 24);
   const horizontalOffset = x < 70 ? Math.abs(lane) : x > 470 ? -Math.abs(lane) : lane;
   state.score += value;
+  state.scoreEvents.push({ atMs: Math.max(0, Math.round(state.runElapsedMs)), value });
   state.scorePopups.push({
     id: state.nextScorePopupId,
     value,
@@ -1012,6 +1045,7 @@ function loseBall(state: GameState, frameTime: number) {
   state.damageFlashUntil = frameTime + 720;
   state.piercedRects = [];
   state.roadPauseStartedAt = frameTime;
+  state.retryLaunchTargetsBlock = false;
   restorePaddleControlForRespawn(state, frameTime);
 
   if (state.playerHp <= 0) {
@@ -1045,6 +1079,7 @@ function retryAfterGameOver(state: GameState, frameTime: number) {
   state.countdownUntil = frameTime + 3_000;
   state.ball.velocityX = 0;
   state.ball.velocityY = 0;
+  state.retryLaunchTargetsBlock = true;
   restorePaddleControlForRespawn(state, frameTime);
   if (state.bossPhase > 0) {
     attachHeartBallToPaddle(state);
@@ -1887,6 +1922,20 @@ function getCombatBlocks(state: GameState) {
   return [...state.blocks, ...state.bossDesperationBlocks];
 }
 
+function launchHeartBallAfterCountdown(state: GameState) {
+  const targetBlocks = state.retryLaunchTargetsBlock
+    ? getCombatBlocks(state).filter((block) => block.alive)
+    : [];
+  const velocity = getRetryLaunchVelocity(
+    state.ball.x,
+    state.ball.y,
+    targetBlocks,
+  );
+  state.ball.velocityX = velocity.x;
+  state.ball.velocityY = velocity.y;
+  state.retryLaunchTargetsBlock = false;
+}
+
 function movePaddleBelowBlocks(state: GameState, frameTime: number) {
   const nextPaddleY = getPaddleMinimumY(
     getCharacterRect(state, frameTime),
@@ -2605,9 +2654,7 @@ function updateRoadPhase(
     state.roadStartedAt += pausedDuration;
     shiftPausedCombatTimers(state, pausedDuration);
     state.phase = 'road-playing';
-    state.ball.velocityX = 205;
-    state.ball.velocityY = -300;
-    normalizeBallSpeed(state.ball);
+    launchHeartBallAfterCountdown(state);
     return;
   }
 
@@ -2891,9 +2938,7 @@ function updateBossPhase(
     if (state.bossBallHoldUntil > 0) state.bossBallHoldUntil += pause;
     shiftPausedCombatTimers(state, pause);
     state.phase = 'boss-playing';
-    state.ball.velocityX = 205;
-    state.ball.velocityY = -300;
-    normalizeBallSpeed(state.ball);
+    launchHeartBallAfterCountdown(state);
     return;
   }
   if (state.phase === 'boss-defeated') {
@@ -3553,9 +3598,7 @@ function updateGame(state: GameState, viewport: GameCanvasViewport, frameTime: n
     state.ball.y = state.paddleY - BALL_RADIUS - 5;
     if (frameTime >= state.countdownUntil) {
       state.phase = 'tutorial-one-playing';
-      state.ball.velocityX = 205;
-      state.ball.velocityY = -300;
-      normalizeBallSpeed(state.ball);
+      launchHeartBallAfterCountdown(state);
     }
     return;
   }
@@ -4284,6 +4327,9 @@ function drawStatusText(
   state: GameState,
   viewport: GameCanvasViewport,
   frameTime: number,
+  assets: GameAssets,
+  retryStatus: string | null,
+  coinBalance: number | null,
 ) {
   context.save();
   context.textAlign = 'center';
@@ -4293,8 +4339,16 @@ function drawStatusText(
     context.fillStyle = 'rgba(7, 5, 24, 0.7)';
     context.fillRect(0, 0, viewport.width, viewport.height);
     context.fillStyle = '#ffffff';
+    context.font = `22px ${viewport.fontFamily}`;
+    context.fillStyle = '#ffe488';
+    context.fillText('操作方法', viewport.width / 2, 300);
+    context.fillStyle = '#ffffff';
+    context.font = `17px ${viewport.fontFamily}`;
+    context.fillText('バーを動かしてボールを跳ね返す', viewport.width / 2, 340);
+    context.fillText('バーの真ん中に当てるとパワーアップするよ', viewport.width / 2, 376);
+    context.fillText('ボールを返す瞬間にバーを動かすと返球方向を制御できるよ', viewport.width / 2, 412);
     context.font = `28px ${viewport.fontFamily}`;
-    context.fillText('タップ / クリックでスタート', viewport.width / 2, 400);
+    context.fillText('タップ / クリックでスタート', viewport.width / 2, 490);
   } else if (
     state.phase === 'tutorial-one-countdown' ||
     state.phase === 'road-countdown' ||
@@ -4342,6 +4396,40 @@ function drawStatusText(
         viewport.width / 2,
         477,
       );
+      if (!state.debugRun) {
+        context.fillStyle = '#d6a83f';
+        context.beginPath();
+        context.roundRect(
+          RANKING_BUTTON_RECT.x,
+          RANKING_BUTTON_RECT.y,
+          RANKING_BUTTON_RECT.width,
+          RANKING_BUTTON_RECT.height,
+          12,
+        );
+        context.fill();
+        context.fillStyle = '#171637';
+        context.fillRect(
+          RANKING_BUTTON_RECT.x + 4,
+          RANKING_BUTTON_RECT.y + 4,
+          RANKING_BUTTON_RECT.width - 8,
+          RANKING_BUTTON_RECT.height - 8,
+        );
+        context.fillStyle = '#ffffff';
+        context.font = `22px ${viewport.fontFamily}`;
+        context.fillText('ランキングに載せる', viewport.width / 2, RANKING_BUTTON_RECT.y + 30);
+
+        context.strokeStyle = '#d6a83f';
+        context.lineWidth = 3;
+        context.strokeRect(
+          SKIP_RANKING_BUTTON_RECT.x,
+          SKIP_RANKING_BUTTON_RECT.y,
+          SKIP_RANKING_BUTTON_RECT.width,
+          SKIP_RANKING_BUTTON_RECT.height,
+        );
+        context.fillStyle = '#ffffff';
+        context.font = `19px ${viewport.fontFamily}`;
+        context.fillText('登録しない', viewport.width / 2, SKIP_RANKING_BUTTON_RECT.y + 25);
+      }
     }
     if (state.phase === 'lost') {
       context.fillStyle = '#d6a83f';
@@ -4362,8 +4450,24 @@ function drawStatusText(
         RETRY_BUTTON_RECT.height - 8,
       );
       context.fillStyle = '#ffffff';
-      context.font = `24px ${viewport.fontFamily}`;
-      context.fillText('リトライ', viewport.width / 2, RETRY_BUTTON_RECT.y + RETRY_BUTTON_RECT.height / 2);
+      context.font = `22px ${viewport.fontFamily}`;
+      context.fillText('リトライ', viewport.width / 2 - 42, RETRY_BUTTON_RECT.y + RETRY_BUTTON_RECT.height / 2);
+      const coin = assets.coin;
+      if (coin) {
+        context.drawImage(coin, viewport.width / 2 + 18, RETRY_BUTTON_RECT.y + 17, 24, 24);
+      }
+      context.font = `18px ${viewport.fontFamily}`;
+      context.fillText('1枚', viewport.width / 2 + 68, RETRY_BUTTON_RECT.y + RETRY_BUTTON_RECT.height / 2);
+      if (retryStatus) {
+        context.fillStyle = '#ffffff';
+        context.font = `16px ${viewport.fontFamily}`;
+        context.fillText(retryStatus, viewport.width / 2, RETRY_BUTTON_RECT.y - 24);
+      }
+      if (coinBalance !== null) {
+        context.fillStyle = '#ffffff';
+        context.font = `16px ${viewport.fontFamily}`;
+        context.fillText(`残りコイン：${coinBalance}枚`, viewport.width / 2, RETRY_BUTTON_RECT.y + RETRY_BUTTON_RECT.height + 24);
+      }
     }
   }
 
@@ -4722,6 +4826,78 @@ function followTouchDelta(
   );
 }
 
+function pointIsInsideRect(point: { x: number; y: number }, rect: Rect) {
+  return point.x >= rect.x
+    && point.x <= rect.x + rect.width
+    && point.y >= rect.y
+    && point.y <= rect.y + rect.height;
+}
+
+function readPendingRankingResult() {
+  try {
+    const stored = window.sessionStorage.getItem(PENDING_RANKING_STORAGE_KEY);
+    if (!stored) return null;
+    const result = JSON.parse(stored) as Partial<PendingGameRankingResult>;
+    if (
+      !result.ticket ||
+      typeof result.ticket.token !== 'string' ||
+      typeof result.score !== 'number' ||
+      typeof result.clearTimeMs !== 'number' ||
+      !Array.isArray(result.scoreEvents) ||
+      !Array.isArray(result.pointerSamples) ||
+      result.debugRun !== false
+    ) return null;
+    if (result.ticket.expiresAt < Date.now()) {
+      window.sessionStorage.removeItem(PENDING_RANKING_STORAGE_KEY);
+      return null;
+    }
+    return result as PendingGameRankingResult;
+  } catch {
+    return null;
+  }
+}
+
+function readPendingRetryState() {
+  try {
+    const stored = window.sessionStorage.getItem(PENDING_RETRY_STORAGE_KEY);
+    if (!stored) return null;
+    const retry = JSON.parse(stored) as Partial<PendingRetryState>;
+    if (
+      retry.version !== 1 ||
+      typeof retry.retryId !== 'string' ||
+      !retry.gameState ||
+      retry.gameState.phase !== 'lost' ||
+      !Array.isArray(retry.pointerSamples) ||
+      typeof retry.savedAt !== 'number'
+    ) {
+      window.sessionStorage.removeItem(PENDING_RETRY_STORAGE_KEY);
+      return null;
+    }
+    return retry as PendingRetryState;
+  } catch {
+    return null;
+  }
+}
+
+function storePendingRetryState(retry: PendingRetryState) {
+  try {
+    window.sessionStorage.setItem(PENDING_RETRY_STORAGE_KEY, JSON.stringify(retry));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function openAccountModal(view: 'login' | 'coin-purchase') {
+  const returnUrl = new URL(`${window.location.pathname}${window.location.search}`, window.location.origin);
+  if (view === 'coin-purchase') returnUrl.searchParams.set('retryPurchase', '1');
+  window.dispatchEvent(new CustomEvent(OPEN_ACCOUNT_EVENT, {
+    detail: view === 'coin-purchase'
+      ? { view, returnTo: `${returnUrl.pathname}${returnUrl.search}` }
+      : view,
+  }));
+}
+
 export function SnowBreakoutGame({
   logicalWidth,
   logicalHeight,
@@ -4731,12 +4907,224 @@ export function SnowBreakoutGame({
   logicalHeight: number;
   startFromBoss?: boolean;
 }) {
+  const { firebaseUser, profile, profileLoading, signOut } = useFirebaseAuth();
   const assetsRef = useRef<GameAssets>({});
   const stateRef = useRef<GameState>(createGameState(logicalWidth, logicalHeight));
   const startModeAppliedRef = useRef(false);
+  const ticketRef = useRef<GameRunTicket | null>(null);
+  const pointerSamplesRef = useRef<GamePointerSample[]>([]);
+  const preparedRunIdRef = useRef<string | null>(null);
+  const retryRestoredRef = useRef(false);
+  const retryChargingRef = useRef(false);
+  const retryModalModeRef = useRef<'login' | 'coin-purchase' | null>(null);
+  const retryStatusRef = useRef<string | null>(null);
+  const [pendingRankingResult, setPendingRankingResult] = useState<PendingGameRankingResult | null>(null);
+  const [rankingDialogOpen, setRankingDialogOpen] = useState(false);
+  const [pendingRetry, setPendingRetry] = useState<PendingRetryState | null>(null);
+  const rankingMode = GAME_RANKING_MODES.snowBreakoutNormal;
+
+  const requestRankingTicket = useCallback(async () => {
+    if (startFromBoss) {
+      ticketRef.current = null;
+      return;
+    }
+
+    try {
+      const response = await fetch('/api/games/runs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          gameId: rankingMode.gameId,
+          modeId: rankingMode.modeId,
+          rulesVersion: rankingMode.rulesVersion,
+        }),
+      });
+      const body = await response.json() as { ticket?: GameRunTicket };
+      ticketRef.current = response.ok && body.ticket ? body.ticket : null;
+    } catch {
+      ticketRef.current = null;
+    }
+  }, [rankingMode.gameId, rankingMode.modeId, rankingMode.rulesVersion, startFromBoss]);
+
+  const saveCompletedRankingResult = useCallback((state: GameState) => {
+    const ticket = ticketRef.current;
+    if (!ticket || state.debugRun || preparedRunIdRef.current === ticket.runId) return null;
+    preparedRunIdRef.current = ticket.runId;
+    const result: PendingGameRankingResult = {
+      ticket,
+      gameId: rankingMode.gameId,
+      modeId: rankingMode.modeId,
+      rulesVersion: rankingMode.rulesVersion,
+      score: state.score,
+      clearTimeMs: Math.round(state.clearTimeMs),
+      scoreEvents: state.scoreEvents,
+      pointerSamples: pointerSamplesRef.current,
+      debugRun: false,
+      completedAt: Date.now(),
+    };
+    try {
+      window.sessionStorage.setItem(PENDING_RANKING_STORAGE_KEY, JSON.stringify(result));
+    } catch {
+      // 一時保存できない場合も、現在のタブでは登録を続行できる。
+    }
+    setPendingRankingResult(result);
+    return result;
+  }, [rankingMode.gameId, rankingMode.modeId, rankingMode.rulesVersion]);
+
+  const resetToInitialState = useCallback(() => {
+    stateRef.current = createGameState(logicalWidth, logicalHeight, performance.now());
+    pointerSamplesRef.current = [];
+    preparedRunIdRef.current = null;
+    setPendingRankingResult(null);
+    setPendingRetry(null);
+    setRankingDialogOpen(false);
+    retryStatusRef.current = null;
+    retryModalModeRef.current = null;
+    try {
+      window.sessionStorage.removeItem(PENDING_RANKING_STORAGE_KEY);
+      window.sessionStorage.removeItem(PENDING_RETRY_STORAGE_KEY);
+    } catch {
+      // sessionStorageが無効な環境ではメモリ上の状態だけを破棄する。
+    }
+    void requestRankingTicket();
+  }, [logicalHeight, logicalWidth, requestRankingTicket]);
+
+  const recordPointerSample = useCallback((point: { x: number; y: number }) => {
+    const state = stateRef.current;
+    if (state.phase === 'ready' || state.phase === 'won' || state.phase === 'lost') return;
+    const atMs = Math.max(0, Math.round(state.runElapsedMs));
+    const previous = pointerSamplesRef.current.at(-1);
+    if (previous && atMs - previous.atMs < 8) return;
+    pointerSamplesRef.current.push({
+      atMs,
+      x: Math.round(Math.min(logicalWidth, Math.max(0, point.x))),
+      y: Math.round(Math.min(logicalHeight, Math.max(0, point.y))),
+    });
+  }, [logicalHeight, logicalWidth]);
+
+  const preparePaidRetry = useCallback(() => {
+    const state = stateRef.current;
+    if (state.phase !== 'lost' || pendingRetry) return;
+    const retry: PendingRetryState = {
+      version: 1,
+      retryId: window.crypto.randomUUID(),
+      gameState: state,
+      ticket: ticketRef.current,
+      pointerSamples: pointerSamplesRef.current,
+      savedAt: Date.now(),
+    };
+    if (!storePendingRetryState(retry)) {
+      retryStatusRef.current = 'リトライ状態を保存できませんでした';
+      return;
+    }
+    retryStatusRef.current = 'コインを確認しています…';
+    setPendingRetry(retry);
+  }, [pendingRetry]);
 
   useEffect(() => {
-    if (!startFromBoss || startModeAppliedRef.current) return;
+    const retry = readPendingRetryState();
+    if (retry) {
+      const frameTime = performance.now();
+      retry.gameState.paused = false;
+      retry.gameState.pauseStartedAt = 0;
+      retry.gameState.totalPausedDuration = frameTime - retry.gameState.lastFrameTime;
+      retry.gameState.activePointerId = null;
+      retry.gameState.lastTouchX = null;
+      retry.gameState.lastTouchY = null;
+      stateRef.current = retry.gameState;
+      ticketRef.current = retry.ticket;
+      pointerSamplesRef.current = retry.pointerSamples;
+      retryRestoredRef.current = true;
+      retryStatusRef.current = '購入したコインを確認しています…';
+      setPendingRetry(retry);
+      return;
+    }
+    const stored = readPendingRankingResult();
+    if (stored) {
+      setPendingRankingResult(stored);
+      setRankingDialogOpen(true);
+      preparedRunIdRef.current = stored.ticket.runId;
+      return;
+    }
+    void requestRankingTicket();
+  }, [requestRankingTicket]);
+
+  useEffect(() => {
+    if (!pendingRetry || retryChargingRef.current) return;
+    if (!firebaseUser) {
+      retryStatusRef.current = 'ログイン後にリトライできます';
+      if (retryModalModeRef.current !== 'login') {
+        retryModalModeRef.current = 'login';
+        openAccountModal('login');
+      }
+      return;
+    }
+    if (profileLoading || !profile) {
+      retryStatusRef.current = 'コインを確認しています…';
+      return;
+    }
+    if (profile.coins < GAME_RETRY_COIN_COST) {
+      retryStatusRef.current = 'コインが足りません';
+      if (retryModalModeRef.current !== 'coin-purchase') {
+        retryModalModeRef.current = 'coin-purchase';
+        openAccountModal('coin-purchase');
+      }
+      return;
+    }
+
+    retryChargingRef.current = true;
+    retryStatusRef.current = 'コイン1枚を消費しています…';
+    const submitCharge = async (forceRefresh: boolean) => {
+      const response = await fetch('/api/games/retry', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${await firebaseUser.getIdToken(forceRefresh)}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ retryId: pendingRetry.retryId, gameId: 'snow-breakout' }),
+      });
+      const body = await response.json() as { error?: string; code?: string };
+      return { response, body };
+    };
+
+    void (async () => {
+      try {
+        let submission = await submitCharge(false);
+        if (submission.response.status === 401) submission = await submitCharge(true);
+        if (submission.response.status === 401) {
+          await signOut();
+          retryModalModeRef.current = null;
+          throw new Error('ログインの有効期限が切れました。');
+        }
+        if (!submission.response.ok) {
+          if (submission.body.code === 'INSUFFICIENT_COINS') {
+            retryStatusRef.current = 'コインが足りません';
+            retryModalModeRef.current = 'coin-purchase';
+            openAccountModal('coin-purchase');
+            return;
+          }
+          throw new Error(submission.body.error || 'リトライを開始できませんでした。');
+        }
+
+        const state = stateRef.current.phase === 'lost' ? stateRef.current : pendingRetry.gameState;
+        stateRef.current = state;
+        const frameTime = getGameFrameTime(state, performance.now());
+        retryAfterGameOver(state, frameTime);
+        window.sessionStorage.removeItem(PENDING_RETRY_STORAGE_KEY);
+        retryStatusRef.current = null;
+        retryModalModeRef.current = null;
+        setPendingRetry(null);
+        window.dispatchEvent(new Event(CLOSE_ACCOUNT_EVENT));
+      } catch (error) {
+        retryStatusRef.current = error instanceof Error ? error.message : 'リトライを開始できませんでした。';
+      } finally {
+        retryChargingRef.current = false;
+      }
+    })();
+  }, [firebaseUser, pendingRetry, profile, profileLoading, signOut]);
+
+  useEffect(() => {
+    if (!startFromBoss || startModeAppliedRef.current || retryRestoredRef.current) return;
     startModeAppliedRef.current = true;
     const frameTime = performance.now();
     const state = createGameState(logicalWidth, logicalHeight, frameTime);
@@ -4782,10 +5170,21 @@ export function SnowBreakoutGame({
     drawDamageFlash(context, state, viewport, gameFrameTime);
     drawPaddleStatusOverlay(context, state, viewport, visualFrameTime);
     drawScorePopups(context, state, viewport, visualFrameTime);
-    drawStatusText(context, state, viewport, gameFrameTime);
+    drawStatusText(
+      context,
+      state,
+      viewport,
+      gameFrameTime,
+      assetsRef.current,
+      retryStatusRef.current,
+      firebaseUser && profile ? profile.coins : null,
+    );
     drawDialogue(context, state, viewport, visualFrameTime);
     drawPauseOverlay(context, state, viewport);
-  }, []);
+    if (state.phase === 'won' && !state.debugRun && preparedRunIdRef.current !== ticketRef.current?.runId) {
+      window.setTimeout(() => saveCompletedRankingResult(state), 0);
+    }
+  }, [firebaseUser, profile, saveCompletedRankingResult]);
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
@@ -4793,6 +5192,24 @@ export function SnowBreakoutGame({
     if (!point) return;
     const browserFrameTime = performance.now();
     const state = stateRef.current;
+
+    if (state.phase === 'won') {
+      if (state.debugRun) {
+        resetToInitialState();
+        return;
+      }
+      if (pointIsInsideRect(point, RANKING_BUTTON_RECT)) {
+        const result = pendingRankingResult || saveCompletedRankingResult(state);
+        if (result) setRankingDialogOpen(true);
+        event.preventDefault();
+        return;
+      }
+      if (pointIsInsideRect(point, SKIP_RANKING_BUTTON_RECT)) {
+        resetToInitialState();
+        event.preventDefault();
+      }
+      return;
+    }
 
     if (state.paused) {
       state.totalPausedDuration += browserFrameTime - state.pauseStartedAt;
@@ -4811,7 +5228,6 @@ export function SnowBreakoutGame({
     if (
       insidePause &&
       state.phase !== 'ready' &&
-      state.phase !== 'won' &&
       state.phase !== 'lost'
     ) {
       state.paused = true;
@@ -4835,14 +5251,14 @@ export function SnowBreakoutGame({
         && point.y >= RETRY_BUTTON_RECT.y
         && point.y <= RETRY_BUTTON_RECT.y + RETRY_BUTTON_RECT.height;
       if (!insideRetry) return;
-      retryAfterGameOver(state, frameTime);
-    } else if (state.phase === 'won') {
-      frameTime = browserFrameTime;
-      stateRef.current = createGameState(logicalWidth, logicalHeight, frameTime);
+      preparePaidRetry();
+      event.preventDefault();
+      return;
     }
     if (stateRef.current.phase === 'ready') {
       startGame(stateRef.current, frameTime);
     }
+    recordPointerSample(point);
     if (event.pointerType === 'mouse') {
       stateRef.current.mouseInside = true;
       stateRef.current.mouseTargetX = point.x;
@@ -4857,7 +5273,7 @@ export function SnowBreakoutGame({
     stateRef.current.lastTouchY = point.y;
     event.currentTarget.setPointerCapture(event.pointerId);
     event.preventDefault();
-  }, [logicalHeight, logicalWidth]);
+  }, [logicalHeight, logicalWidth, pendingRankingResult, preparePaidRetry, recordPointerSample, resetToInitialState, saveCompletedRankingResult]);
 
   const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     const state = stateRef.current;
@@ -4868,6 +5284,7 @@ export function SnowBreakoutGame({
 
     const point = getPointerPosition(event, logicalWidth, logicalHeight);
     if (!point) return;
+    recordPointerSample(point);
     if (isMouse) {
       state.mouseTargetX = point.x;
       state.mouseTargetY = point.y;
@@ -4889,7 +5306,7 @@ export function SnowBreakoutGame({
       );
     }
     event.preventDefault();
-  }, [logicalHeight, logicalWidth]);
+  }, [logicalHeight, logicalWidth, recordPointerSample]);
 
   const handlePointerEnd = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (stateRef.current.activePointerId !== event.pointerId) return;
@@ -4932,22 +5349,37 @@ export function SnowBreakoutGame({
   }, []);
 
   return (
-    <div
-      className="browser-game-input-surface"
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerEnd}
-      onPointerCancel={handlePointerEnd}
-      onPointerEnter={handlePointerEnter}
-      onPointerLeave={handlePointerLeave}
-    >
-      <FixedGameCanvas
-        logicalWidth={logicalWidth}
-        logicalHeight={logicalHeight}
-        ariaLabel="サンタ・クレースの挑戦。スマートフォンではゲーム画面の黒背景を含むドラッグまたはスワイプの移動量に合わせて、PCではゲーム画面全体のマウス位置にバーが追従します。"
-        render={render}
-        continuous
-      />
-    </div>
+    <>
+      <div
+        className="browser-game-input-surface"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerEnd}
+        onPointerCancel={handlePointerEnd}
+        onPointerEnter={handlePointerEnter}
+        onPointerLeave={handlePointerLeave}
+      >
+        <FixedGameCanvas
+          logicalWidth={logicalWidth}
+          logicalHeight={logicalHeight}
+          ariaLabel="サンタ・クレースの挑戦。スマートフォンではゲーム画面の黒背景を含むドラッグまたはスワイプの移動量に合わせて、PCではゲーム画面全体のマウス位置にバーが追従します。"
+          render={render}
+          continuous
+        />
+      </div>
+      {rankingDialogOpen ? (
+        <SnowBreakoutRankingDialog
+          result={pendingRankingResult}
+          onSubmitted={() => {
+            try {
+              window.sessionStorage.removeItem(PENDING_RANKING_STORAGE_KEY);
+            } catch {
+              // 登録は完了しているため、ストレージ削除の失敗だけは画面に出さない。
+            }
+          }}
+          onClose={pendingRankingResult ? resetToInitialState : () => setRankingDialogOpen(false)}
+        />
+      ) : null}
+    </>
   );
 }

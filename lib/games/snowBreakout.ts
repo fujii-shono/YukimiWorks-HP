@@ -287,6 +287,32 @@ export function getBallSpeedAfterPaddleReturn(wasBossLaunched: boolean, currentS
   return wasBossLaunched ? SNOW_BREAKOUT_BASE_BALL_SPEED : currentSpeed;
 }
 
+export function getRetryLaunchVelocity(
+  originX: number,
+  originY: number,
+  blocks: readonly Rect[],
+  speed = SNOW_BREAKOUT_BASE_BALL_SPEED,
+) {
+  const target = blocks.reduce<Rect | null>((nearest, block) => {
+    if (!nearest) return block;
+    const blockX = block.x + block.width / 2;
+    const blockY = block.y + block.height / 2;
+    const nearestX = nearest.x + nearest.width / 2;
+    const nearestY = nearest.y + nearest.height / 2;
+    const blockDistance = (blockX - originX) ** 2 + (blockY - originY) ** 2;
+    const nearestDistance = (nearestX - originX) ** 2 + (nearestY - originY) ** 2;
+    return blockDistance < nearestDistance ? block : nearest;
+  }, null);
+  const directionX = target ? target.x + target.width / 2 - originX : 205;
+  const directionY = target ? target.y + target.height / 2 - originY : -300;
+  const directionLength = Math.hypot(directionX, directionY) || 1;
+  const launchSpeed = Math.max(1, speed);
+  return {
+    x: directionX / directionLength * launchSpeed,
+    y: directionY / directionLength * launchSpeed,
+  };
+}
+
 export function rotateVector(x: number, y: number, radians: number) {
   const cosine = Math.cos(radians);
   const sine = Math.sin(radians);

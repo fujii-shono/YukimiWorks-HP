@@ -59,6 +59,7 @@ import {
   shouldForceBallBelowBarrier,
   getBossPhase,
   getBallSpeedAfterPaddleReturn,
+  getRetryLaunchVelocity,
   getTutorialOneBossReturnVelocity,
   getTutorialTwoBossReaction,
   getTutorialOneDialogue,
@@ -118,6 +119,24 @@ test('ボスHP100は2/3と1/3の閾値で3段階へ移る', () => {
   assert.equal(getBossPhase(100), 1);
   assert.equal(getBossPhase(66), 2);
   assert.equal(getBossPhase(33), 3);
+});
+
+test('リトライ射出は最寄りのブロック中心を通常速度で狙う', () => {
+  const blocks = [
+    { x: 20, y: 300, width: 84, height: 42 },
+    { x: 228, y: 500, width: 84, height: 42 },
+  ];
+  const velocity = getRetryLaunchVelocity(270, 700, blocks);
+  assert.ok(Math.abs(velocity.x) < 0.0001);
+  assert.ok(velocity.y < 0);
+  assert.ok(Math.abs(Math.hypot(velocity.x, velocity.y) - SNOW_BREAKOUT_BASE_BALL_SPEED) < 0.0001);
+});
+
+test('リトライ時にブロックがなければ従来の右上へ射出する', () => {
+  const velocity = getRetryLaunchVelocity(270, 700, []);
+  assert.ok(velocity.x > 0);
+  assert.ok(velocity.y < 0);
+  assert.ok(Math.abs(Math.hypot(velocity.x, velocity.y) - SNOW_BREAKOUT_BASE_BALL_SPEED) < 0.0001);
 });
 
 test('ボスへのダメージは魔法弾0.5・ハート1・強化ハート2', () => {

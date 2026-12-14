@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
+import Image from 'next/image';
 import { notFound } from 'next/navigation';
+import { GameRankingButton } from '@/components/games/GameRankingButton';
 import { SiteFrame } from '@/components/layout/SiteFrame';
 import { RestrictedLink as Link } from '@/components/ui/RestrictedLink';
 import { browserGames, getBrowserGame } from '@/data/browserGames';
@@ -47,10 +49,20 @@ export default async function BrowserGamePage({ params }: { params: Promise<{ id
           <hr />
           <p>{game.description}</p>
         </div>
+        <Image
+          src={game.ogImage}
+          alt={`${game.title}のサムネイル`}
+          width={1200}
+          height={630}
+          className="browser-game-detail-thumbnail pixel-image"
+          priority
+          unoptimized
+        />
         <div className="browser-game-start-area">
           <Link href={`/games/${game.id}/play`} className="pixel-button browser-game-start-button">
             START
           </Link>
+          <GameRankingButton componentId={game.componentId} />
           {game.componentId === 'snow-breakout' ? (
             <Link href={`/games/${game.id}/play?start=boss`} className="pixel-button browser-game-boss-start-button">
               ボスから挑戦

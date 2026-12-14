@@ -21,13 +21,24 @@ function jsonError(message: string, status: number) {
   return NextResponse.json({ error: message }, { status });
 }
 
+function safeReturnPath(value: unknown) {
+  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') ? value : '/';
+}
+
+function withPurchaseResult(path: string, result: 'success' | 'canceled') {
+  const url = new URL(path, 'https://local.invalid');
+  url.searchParams.set('purchase', result);
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
 export async function POST(request: Request) {
   try {
     const decodedToken = await requireFirebaseUser(request);
-    const body = (await request.json()) as { product?: unknown };
+    const body = (await request.json()) as { product?: unknown; returnTo?: unknown };
     if (!isAccountPurchaseProduct(body.product)) return jsonError('商品が正しくありません。', 400);
 
     const product = body.product;
+    const returnTo = safeReturnPath(body.returnTo);
     const definition = ACCOUNT_PURCHASE_PRODUCTS[product];
     const { db } = getFirebaseAdminServices();
     const userRef = db.collection('users').doc(decodedToken.uid);
@@ -53,8 +64,8 @@ export async function POST(request: Request) {
     const origin = getRequestOrigin(request);
     const params = new URLSearchParams({
       mode: definition.mode,
-      success_url: `${origin}/?purchase=success`,
-      cancel_url: `${origin}/?purchase=canceled`,
+      success_url: `${origin}${withPurchaseResult(returnTo, 'success')}`,
+      cancel_url: `${origin}${withPurchaseResult(returnTo, 'canceled')}`,
       client_reference_id: decodedToken.uid,
       'payment_method_types[0]': 'card',
       'line_items[0][price]': priceId,

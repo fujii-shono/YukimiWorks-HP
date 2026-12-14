@@ -30,7 +30,7 @@ type AuthContextValue = {
   updateDisplayName: (displayName: string) => Promise<void>;
   updateBackAlleyConfirmation: (confirmed: boolean) => Promise<void>;
   updateAdultConfirmation: (confirmed: boolean) => Promise<void>;
-  purchaseProduct: (product: AccountPurchaseProduct) => Promise<'debug' | 'redirect'>;
+  purchaseProduct: (product: AccountPurchaseProduct, returnTo?: string) => Promise<'debug' | 'redirect'>;
   openBillingPortal: () => Promise<void>;
 };
 
@@ -293,7 +293,7 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
   }, [firebaseUser]);
 
   const purchaseProduct = useCallback(
-    async (product: AccountPurchaseProduct) => {
+    async (product: AccountPurchaseProduct, returnTo?: string) => {
       const services = getFirebaseServices();
       if (!services || !firebaseUser) throw new Error('ログインが必要です。');
 
@@ -303,7 +303,7 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
           Authorization: `Bearer ${await firebaseUser.getIdToken()}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ product }),
+        body: JSON.stringify({ product, returnTo }),
       });
       const result = (await response.json()) as { debug?: boolean; url?: string; error?: string };
       if (!response.ok) throw new Error(result.error || '購入処理に失敗しました。');

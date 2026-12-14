@@ -8,6 +8,7 @@ import { useFirebaseAuth } from '@/components/auth/FirebaseAuthProvider';
 import type { AccountPurchaseProduct } from '@/lib/accountPurchaseProducts';
 
 const OPEN_ACCOUNT_EVENT = 'yukimi:open-account';
+const CLOSE_ACCOUNT_EVENT = 'yukimi:close-account';
 const COMPACT_ACCOUNT_STATUS_KEY = 'yukimi-account-status-compact';
 
 export function LoginEntryButton() {
@@ -53,7 +54,7 @@ export function AccountControls() {
     purchaseProduct,
     openBillingPortal,
   } = useFirebaseAuth();
-  const [modal, setModal] = useState<'login' | 'settings' | null>(null);
+  const [modal, setModal] = useState<'login' | 'settings' | 'coin-purchase' | null>(null);
   const [displayName, setDisplayName] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -63,6 +64,7 @@ export function AccountControls() {
   const [adultConfirmationSaving, setAdultConfirmationSaving] = useState(false);
   const [adultConfirmationError, setAdultConfirmationError] = useState<string | null>(null);
   const [compactAccountStatus, setCompactAccountStatus] = useState(false);
+  const [purchaseReturnTo, setPurchaseReturnTo] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     try {
@@ -74,11 +76,19 @@ export function AccountControls() {
 
   useEffect(() => {
     const openAccount = (event: Event) => {
-      const requested = event instanceof CustomEvent && event.detail === 'settings' ? 'settings' : 'login';
+      const detail = event instanceof CustomEvent ? event.detail as unknown : null;
+      const detailView = detail && typeof detail === 'object' && 'view' in detail ? detail.view : detail;
+      const requested = detailView === 'coin-purchase' ? 'coin-purchase' : detailView === 'settings' ? 'settings' : 'login';
+      setPurchaseReturnTo(detail && typeof detail === 'object' && 'returnTo' in detail && typeof detail.returnTo === 'string' ? detail.returnTo : undefined);
       setModal(firebaseUser && requested === 'login' ? 'settings' : requested);
     };
     window.addEventListener(OPEN_ACCOUNT_EVENT, openAccount);
-    return () => window.removeEventListener(OPEN_ACCOUNT_EVENT, openAccount);
+    const closeAccount = () => setModal(null);
+    window.addEventListener(CLOSE_ACCOUNT_EVENT, closeAccount);
+    return () => {
+      window.removeEventListener(OPEN_ACCOUNT_EVENT, openAccount);
+      window.removeEventListener(CLOSE_ACCOUNT_EVENT, closeAccount);
+    };
   }, [firebaseUser]);
 
   useEffect(() => {
@@ -95,7 +105,7 @@ export function AccountControls() {
   }, [modal]);
 
   useEffect(() => {
-    if (!firebaseUser && modal === 'settings') setModal('login');
+    if (!firebaseUser && (modal === 'settings' || modal === 'coin-purchase')) setModal('login');
   }, [firebaseUser, modal]);
 
   useEffect(() => {
@@ -108,13 +118,14 @@ export function AccountControls() {
     const purchaseResult = url.searchParams.get('purchase');
     if (!purchaseResult) return;
 
-    setModal('settings');
+    setModal(url.searchParams.get('retryPurchase') === '1' ? 'coin-purchase' : 'settings');
     if (purchaseResult === 'success') {
       setPurchaseNotice('決済が完了しました。購入内容の反映まで少しお待ちください。');
     } else if (purchaseResult === 'canceled') {
       setPurchaseNotice('購入をキャンセルしました。');
     }
     url.searchParams.delete('purchase');
+    url.searchParams.delete('retryPurchase');
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
   }, [firebaseUser, profile]);
 
@@ -154,7 +165,7 @@ export function AccountControls() {
     setPurchaseError(null);
     setPurchaseNotice(null);
     try {
-      const result = await purchaseProduct(product);
+      const result = await purchaseProduct(product, purchaseReturnTo);
       if (result === 'debug') setPurchaseNotice(`${label}をデバッグ購入しました。`);
     } catch (purchaseError) {
       setPurchaseError(purchaseError instanceof Error ? purchaseError.message : '購入状態を更新できませんでした。');
@@ -187,12 +198,28 @@ export function AccountControls() {
     pathname.startsWith('/tech-notes') ||
     pathname.startsWith('/kakaritsuke');
   const isGamePlayPage = /^\/games\/[^/]+\/play$/.test(pathname);
+  const coinPurchasePanel = profile ? (
+    <section>
+      <h3>コイン購入</h3>
+      <p>現在：{profile.coins}枚</p>
+      <div className="account-purchase-list">
+        <div className="account-purchase-row">
+          <span>コイン10枚</span><span>100円</span>
+          <button type="button" disabled={purchasing !== null} onClick={() => void purchase('coin-10', 'コイン10枚')}>購入</button>
+        </div>
+        <div className="account-purchase-row">
+          <span>コイン100+10枚</span><span>1000円</span>
+          <button type="button" disabled={purchasing !== null} onClick={() => void purchase('coin-110', 'コイン100+10枚')}>購入</button>
+        </div>
+      </div>
+    </section>
+  ) : null;
 
-  if (isCorporatePage || isGamePlayPage) return null;
+  if (isCorporatePage) return null;
 
   return (
     <>
-      {!loading && firebaseUser && profile ? (
+      {!isGamePlayPage && !loading && firebaseUser && profile ? (
         <div className={`account-status${compactAccountStatus ? ' is-compact' : ''}`} aria-label="ログイン中のアカウント情報">
           {!compactAccountStatus ? <>
             <span className="account-welcome">
@@ -240,6 +267,17 @@ export function AccountControls() {
                 <button type="button" className="pixel-button account-google-button" disabled={!configured || loading} onClick={() => void signIn()}>
                   Googleでログイン
                 </button>
+              </>
+            ) : modal === 'coin-purchase' ? (
+              <>
+                <h2 id={titleId}>コインが足りません</h2>
+                <p>リトライにはコイン1枚が必要です。コインを購入すると、自動でリトライを開始します。</p>
+                {profileLoading ? <p>コイン残高を読み込んでいます…</p> : coinPurchasePanel}
+                {process.env.NEXT_PUBLIC_STRIPE_PURCHASE_DEBUG === 'true' ? (
+                  <p className="account-purchase-note">現在はデバッグ購入モードです。</p>
+                ) : null}
+                {purchaseNotice ? <p className="form-success" role="status">{purchaseNotice}</p> : null}
+                {purchaseError ? <p className="form-error">{purchaseError}</p> : null}
               </>
             ) : (
               <>
@@ -295,20 +333,7 @@ export function AccountControls() {
                         {process.env.NEXT_PUBLIC_STRIPE_PURCHASE_DEBUG === 'true' ? (
                           <p className="account-purchase-note">現在はデバッグ購入モードです。</p>
                         ) : null}
-                        <section>
-                          <h3>コイン購入</h3>
-                          <p>現在：{profile.coins}枚</p>
-                          <div className="account-purchase-list">
-                            <div className="account-purchase-row">
-                              <span>コイン10枚</span><span>100円</span>
-                              <button type="button" disabled={purchasing !== null} onClick={() => void purchase('coin-10', 'コイン10枚')}>購入</button>
-                            </div>
-                            <div className="account-purchase-row">
-                              <span>コイン100+10枚</span><span>1000円</span>
-                              <button type="button" disabled={purchasing !== null} onClick={() => void purchase('coin-110', 'コイン100+10枚')}>購入</button>
-                            </div>
-                          </div>
-                        </section>
+                        {coinPurchasePanel}
                         <section>
                           <h3>チケット購入</h3>
                           <div className="account-purchase-list">

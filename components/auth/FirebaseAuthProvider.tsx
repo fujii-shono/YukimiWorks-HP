@@ -30,6 +30,7 @@ type AuthContextValue = {
   updateDisplayName: (displayName: string) => Promise<void>;
   updateBackAlleyConfirmation: (confirmed: boolean) => Promise<void>;
   updateAdultConfirmation: (confirmed: boolean) => Promise<void>;
+  unlockSnowBreakoutControls: () => Promise<void>;
   purchaseProduct: (product: AccountPurchaseProduct, returnTo?: string) => Promise<'debug' | 'redirect'>;
   openBillingPortal: () => Promise<void>;
 };
@@ -45,6 +46,12 @@ function parseSiteUser(value: unknown): SiteUser | null {
     typeof candidate.coins === 'number' &&
     Array.isArray(candidate.purchasedWorkIds) &&
     (candidate.role === 'user' || candidate.role === 'admin') &&
+    (candidate.snowBreakoutControlsUnlockedAt === undefined || (
+      typeof candidate.snowBreakoutControlsUnlockedAt === 'object' &&
+      candidate.snowBreakoutControlsUnlockedAt !== null &&
+      'toMillis' in candidate.snowBreakoutControlsUnlockedAt &&
+      typeof candidate.snowBreakoutControlsUnlockedAt.toMillis === 'function'
+    )) &&
     (candidate.tickets === undefined ||
       (Array.isArray(candidate.tickets) && candidate.tickets.every((ticket) => ticket === 'blue' || ticket === 'night')));
   if (!valid) return null;
@@ -292,6 +299,15 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
     });
   }, [firebaseUser]);
 
+  const unlockSnowBreakoutControls = useCallback(async () => {
+    const services = getFirebaseServices();
+    if (!services || !firebaseUser) throw new Error('ログインが必要です。');
+    await updateDoc(doc(services.db, 'users', firebaseUser.uid), {
+      snowBreakoutControlsUnlockedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }, [firebaseUser]);
+
   const purchaseProduct = useCallback(
     async (product: AccountPurchaseProduct, returnTo?: string) => {
       const services = getFirebaseServices();
@@ -343,10 +359,11 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
       updateDisplayName,
       updateBackAlleyConfirmation,
       updateAdultConfirmation,
+      unlockSnowBreakoutControls,
       purchaseProduct,
       openBillingPortal,
     }),
-    [authResolved, configured, error, firebaseUser, loading, openBillingPortal, profile, profileLoading, profileResolved, purchaseProduct, retryFirebaseConnection, signIn, signOut, updateAdultConfirmation, updateBackAlleyConfirmation, updateDisplayName],
+    [authResolved, configured, error, firebaseUser, loading, openBillingPortal, profile, profileLoading, profileResolved, purchaseProduct, retryFirebaseConnection, signIn, signOut, unlockSnowBreakoutControls, updateAdultConfirmation, updateBackAlleyConfirmation, updateDisplayName],
   );
 
   return <FirebaseAuthContext.Provider value={value}>{children}</FirebaseAuthContext.Provider>;

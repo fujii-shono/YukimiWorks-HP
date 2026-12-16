@@ -10,6 +10,8 @@ const snowBreakoutSource = await readFile(new URL('../../components/games/SnowBr
 const rankingDialogSource = await readFile(new URL('../../components/games/SnowBreakoutRankingDialog.tsx', import.meta.url), 'utf8');
 const retryRouteSource = await readFile(new URL('../../app/api/games/retry/route.ts', import.meta.url), 'utf8');
 const accountControlsSource = await readFile(new URL('../../components/auth/AccountControls.tsx', import.meta.url), 'utf8');
+const firebaseAuthProviderSource = await readFile(new URL('../../components/auth/FirebaseAuthProvider.tsx', import.meta.url), 'utf8');
+const firestoreRulesSource = await readFile(new URL('../../firestore.rules', import.meta.url), 'utf8');
 
 test('公開ゲームはサンタ・クレースの挑戦だけに限定する', () => {
   assert.deepEqual(browserGames.map((game) => game.id), ['snow-breakout']);
@@ -53,6 +55,47 @@ test('開始画面にバーの操作と強化・返球方向の説明を表示�
   assert.match(snowBreakoutSource, /バーを動かしてボールを跳ね返す/);
   assert.match(snowBreakoutSource, /バーの真ん中に当てるとパワーアップするよ/);
   assert.match(snowBreakoutSource, /ボールを返す瞬間にバーを動かすと返球方向を制御できるよ/);
+});
+
+test('クリア後は端末別の操作方法を選択できる', () => {
+  assert.match(snowBreakoutSource, /操作法を選んでください/);
+  assert.match(snowBreakoutSource, /スワイプ操作/);
+  assert.match(snowBreakoutSource, /指で操作する人向き/);
+  assert.match(snowBreakoutSource, /タッチペンで操作する人向き/);
+  assert.match(snowBreakoutSource, /カーソル操作/);
+  assert.match(snowBreakoutSource, /マウスで操作する人向き/);
+  assert.match(snowBreakoutSource, /タッチパネルで操作する人向き/);
+  assert.match(
+    snowBreakoutSource,
+    /function warpPaddleToPointer[\s\S]*?followPointer\(state, point, logicalWidth, logicalHeight, frameTime, false, false\)/,
+    'タッチ操作は減速や移動軌跡を適用せず押下位置へ瞬間移動する',
+  );
+  assert.doesNotMatch(
+    snowBreakoutSource,
+    /getFastPaddlePosition/,
+    'カーソル操作へ直線移動による遅延を加えない',
+  );
+  assert.match(snowBreakoutSource, /操作方法が解放されました/);
+  assert.match(
+    snowBreakoutSource,
+    /state\.phase === 'won' && !unlockStoredForRunRef\.current/,
+    'デバッグ用のボスフェーズから開始した場合もクリア時に操作方法を解放する',
+  );
+  assert.match(
+    snowBreakoutSource,
+    /function startSelectedGameMode[\s\S]*?state\.debugRun[\s\S]*?startBossIntro[\s\S]*?startGame/,
+    '選択した操作方法を設定してから通常またはデバッグ用ボス戦を開始する',
+  );
+  assert.doesNotMatch(
+    snowBreakoutSource,
+    /state\.debugRun = true;\s*startBossIntro/,
+    'ボスフェーズからの挑戦でも開始画面と操作方法選択を飛ばさない',
+  );
+  assert.match(snowBreakoutSource, /window\.localStorage\.setItem\(CONTROL_UNLOCK_STORAGE_KEY/);
+  assert.match(snowBreakoutSource, /profile\?\.snowBreakoutControlsUnlockedAt/);
+  assert.match(snowBreakoutSource, /unlockSnowBreakoutControls/);
+  assert.match(firebaseAuthProviderSource, /snowBreakoutControlsUnlockedAt: serverTimestamp\(\)/);
+  assert.match(firestoreRulesSource, /snowBreakoutControlsUnlockedAt/);
 });
 
 test('開始前と終了後はバーを追従させず、Canvas内ボタン上ではクリック可能なカーソルにする', () => {

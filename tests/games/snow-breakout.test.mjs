@@ -84,6 +84,8 @@ import {
   getBossDefeatTiltRadians,
   getBossPhaseThreeOpeningStep,
   getFloatingBallTakePosition,
+  createSnowBreakoutControlUnlockRecord,
+  parseSnowBreakoutControlUnlockRecord,
   getSnowBreakoutDamage,
   getSnowBreakoutEnemyDefeatScore,
   getHorizontalCapsuleCollision,
@@ -528,6 +530,14 @@ test('ボス撃破後の傾きは待機後に右方向へゆっくり完了す�
   const middle = getBossDefeatTiltRadians(2_300, 1_800, 1_000, maximum);
   assert.ok(middle > 0 && middle < maximum);
   assert.equal(getBossDefeatTiltRadians(2_800, 1_800, 1_000, maximum), maximum);
+});
+
+test('未ログイン時の操作方法解放は30日で失効する', () => {
+  const now = Date.UTC(2026, 11, 16);
+  const temporary = createSnowBreakoutControlUnlockRecord(now);
+  assert.equal(parseSnowBreakoutControlUnlockRecord(temporary, temporary.expiresAt - 1)?.expiresAt, temporary.expiresAt);
+  assert.equal(parseSnowBreakoutControlUnlockRecord(temporary, temporary.expiresAt), null);
+  assert.equal(parseSnowBreakoutControlUnlockRecord({ ...temporary, unlockedAt: Number.NaN }, now), null);
 });
 
 test('ボールの取り上げは現在地から浮遊してボス側へ到達する', () => {

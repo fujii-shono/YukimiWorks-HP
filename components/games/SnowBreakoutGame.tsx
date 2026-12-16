@@ -55,6 +55,7 @@ import {
   getEnemySpecialRepeatInterval,
   canBossUseIcicleDuringSkill,
   canAwardSnowBreakoutScore,
+  createSnowBreakoutControlUnlockRecord,
   shouldApplyBossLaunchedBallCollision,
   shouldApplyReflectedProjectileCollision,
   shouldLockPaddleBelowOwnedBall,
@@ -96,6 +97,7 @@ import {
   isBallInBossContactDamageZone,
   isTutorialOneComplete,
   reduceSnowBreakoutPlayerHp,
+  parseSnowBreakoutControlUnlockRecord,
   resolvePaddleReturnVelocity,
   rotateVector,
   shouldKeepGoldenBall,
@@ -111,6 +113,7 @@ import {
   shouldStartBossDesperation,
   SNOW_BREAKOUT_SCORE,
   type Rect,
+  type SnowBreakoutControlUnlockRecord,
   type SnowBreakoutBlockKind,
 } from '@/lib/games/snowBreakout';
 import {
@@ -189,6 +192,9 @@ const SKIP_RANKING_BUTTON_RECT = { x: 150, y: 610, width: 240, height: 48 };
 const PAUSE_BUTTON_RECT = { x: 493, y: 8, width: 36, height: 22 };
 const SCORE_POPUP_DURATION = 900;
 const BOSS_SCORE_POPUP_DURATION = 1_800;
+const CONTROL_UNLOCK_STORAGE_KEY = 'yukimi:snow-breakout:control-unlock:v1';
+const CONTROL_CHOICE_TOP_RECT = { x: 70, y: 265, width: 400, height: 125 };
+const CONTROL_CHOICE_BOTTOM_RECT = { x: 70, y: 425, width: 400, height: 125 };
 const PENDING_RANKING_STORAGE_KEY = 'yukimi:snow-breakout:pending-ranking:v1';
 const PENDING_RETRY_STORAGE_KEY = 'yukimi:snow-breakout:pending-retry:v1';
 const OPEN_ACCOUNT_EVENT = 'yukimi:open-account';
@@ -202,6 +208,7 @@ type AssetKey =
   | 'blockViolet'
   | 'blockVioletStar'
   | 'character'
+  | 'characterDamage'
   | 'coin'
   | 'enemyGingerbread'
   | 'enemyStocking'
@@ -225,6 +232,7 @@ const ASSET_SOURCES: Record<AssetKey, string> = {
   blockViolet: `${GAME_ASSET_BASE}/block_violet.png`,
   blockVioletStar: `${GAME_ASSET_BASE}/block_violet_star.png`,
   character: `${GAME_ASSET_BASE}/character.png`,
+  characterDamage: `${GAME_ASSET_BASE}/character_damage.png`,
   coin: '/icons/user/coin.png',
   enemyGingerbread: `${GAME_ASSET_BASE}/enemy_gingerbread.png`,
   enemyStocking: `${GAME_ASSET_BASE}/enemy_stocking.png`,
@@ -244,6 +252,7 @@ const ASSET_SOURCES: Record<AssetKey, string> = {
 type GameAssets = Partial<Record<AssetKey, HTMLImageElement>>;
 type GamePhase =
   | 'ready'
+  | 'control-select'
   | 'tutorial-one-character-spawn'
   | 'tutorial-one-dialogue'
   | 'tutorial-one-block-spawn'
@@ -273,6 +282,9 @@ type GamePhase =
   | 'boss-exit'
   | 'won'
   | 'lost';
+
+type ControlMethod = 'relative' | 'follow' | 'point';
+type ControlSelectionDevice = 'mouse' | 'touch';
 
 type Ball = {
   x: number;
@@ -443,6 +455,8 @@ type GameState = {
   paddleResumePending: boolean;
   mouseTargetX: number | null;
   mouseTargetY: number | null;
+  controlMethod: ControlMethod;
+  controlSelectionDevice: ControlSelectionDevice;
   countdownUntil: number;
   retryLaunchTargetsBlock: boolean;
   playerHp: number;
@@ -599,6 +613,8 @@ function createGameState(width: number, height: number, frameTime = 0): GameStat
     paddleResumePending: false,
     mouseTargetX: null,
     mouseTargetY: null,
+    controlMethod: 'relative',
+    controlSelectionDevice: 'touch',
     countdownUntil: 0,
     retryLaunchTargetsBlock: false,
     playerHp: 3,
@@ -910,6 +926,43 @@ function getRotatedPaddleCollision(
   };
 }
 
+function getSweptPaddleCollision(
+  state: GameState,
+  frameTime: number,
+  circleX: number,
+  circleY: number,
+  radius: number,
+  velocityX: number,
+  velocityY: number,
+) {
+  if (getPaddleRotation(state, frameTime) !== 0) return null;
+  for (const sweep of state.paddleSweeps) {
+    const collision = getSweptHorizontalCapsuleCollision(
+      circleX,
+      circleY,
+      radius,
+      {
+        x: sweep.fromX,
+        y: sweep.fromY,
+        width: PADDLE_WIDTH,
+        height: PADDLE_HEIGHT,
+      },
+      sweep.toX,
+      sweep.toY,
+      velocityX,
+      velocityY,
+    );
+    if (collision) {
+      return {
+        collision,
+        velocityX: sweep.velocityX,
+        velocityY: sweep.velocityY,
+      };
+    }
+  }
+  return null;
+}
+
 function clampBallSpeed(ball: Ball, minimumSpeed = 380, maximumSpeed = 700) {
   const speed = Math.hypot(ball.velocityX, ball.velocityY) || 1;
   if (speed >= minimumSpeed && speed <= maximumSpeed) return;
@@ -1104,6 +1157,14 @@ function startGame(state: GameState, frameTime: number) {
   schedulePhasePaddleReturn(state, frameTime);
 }
 
+function startSelectedGameMode(state: GameState, frameTime: number) {
+  if (state.debugRun) {
+    startBossIntro(state, frameTime);
+    return;
+  }
+  startGame(state, frameTime);
+}
+
 function completeTutorialOne(
   state: GameState,
   frameTime: number,
@@ -1264,7 +1325,7 @@ function updateTutorialMagicProjectiles(
       projectile.velocityY = Math.abs(projectile.velocityY);
     }
 
-    const paddleCollision = getHorizontalCapsuleCollision(
+    const currentPaddleCollision = getHorizontalCapsuleCollision(
       projectile.x,
       projectile.y,
       TUTORIAL_TWO_MAGIC_BALL_RADIUS,
@@ -1272,14 +1333,30 @@ function updateTutorialMagicProjectiles(
       projectile.velocityX,
       projectile.velocityY,
     );
+    const sweptPaddleCollision = projectile.paddleContactLocked
+      ? null
+      : getSweptPaddleCollision(
+        state,
+        frameTime,
+        projectile.x,
+        projectile.y,
+        TUTORIAL_TWO_MAGIC_BALL_RADIUS,
+        projectile.velocityX,
+        projectile.velocityY,
+      );
+    const paddleCollision = sweptPaddleCollision?.collision ?? currentPaddleCollision;
     if (!paddleCollision) {
       projectile.paddleContactLocked = false;
     } else if (shouldReflectMagicProjectileAtPaddle(projectile.paddleContactLocked)) {
       const returned = resolvePaddleReturnVelocity({
         ballVelocityX: projectile.velocityX,
         ballVelocityY: projectile.velocityY,
-        paddleVelocityX: frameTime <= state.paddleMotionUntil ? state.paddleVelocityX : 0,
-        paddleVelocityY: frameTime <= state.paddleMotionUntil ? state.paddleVelocityY : 0,
+        paddleVelocityX: sweptPaddleCollision?.velocityX ?? (
+          frameTime <= state.paddleMotionUntil ? state.paddleVelocityX : 0
+        ),
+        paddleVelocityY: sweptPaddleCollision?.velocityY ?? (
+          frameTime <= state.paddleMotionUntil ? state.paddleVelocityY : 0
+        ),
         normalX: paddleCollision.normalX,
         normalY: paddleCollision.normalY,
         centerHit: false,
@@ -1666,7 +1743,7 @@ function updateTutorialThree(
         }
       }
 
-      const paddleCollision = getHorizontalCapsuleCollision(
+      const currentPaddleCollision = getHorizontalCapsuleCollision(
         present.x,
         present.y,
         radius,
@@ -1674,14 +1751,30 @@ function updateTutorialThree(
         present.velocityX,
         present.velocityY,
       );
+      const sweptPaddleCollision = present.paddleContactLocked
+        ? null
+        : getSweptPaddleCollision(
+          state,
+          frameTime,
+          present.x,
+          present.y,
+          radius,
+          present.velocityX,
+          present.velocityY,
+        );
+      const paddleCollision = sweptPaddleCollision?.collision ?? currentPaddleCollision;
       if (!paddleCollision) {
         present.paddleContactLocked = false;
       } else if (present.hasHitWall && !present.paddleContactLocked) {
         const returned = resolvePaddleReturnVelocity({
           ballVelocityX: present.velocityX,
           ballVelocityY: present.velocityY,
-          paddleVelocityX: frameTime <= state.paddleMotionUntil ? state.paddleVelocityX : 0,
-          paddleVelocityY: frameTime <= state.paddleMotionUntil ? state.paddleVelocityY : 0,
+          paddleVelocityX: sweptPaddleCollision?.velocityX ?? (
+            frameTime <= state.paddleMotionUntil ? state.paddleVelocityX : 0
+          ),
+          paddleVelocityY: sweptPaddleCollision?.velocityY ?? (
+            frameTime <= state.paddleMotionUntil ? state.paddleVelocityY : 0
+          ),
           normalX: paddleCollision.normalX,
           normalY: paddleCollision.normalY,
           centerHit: false,
@@ -2487,7 +2580,7 @@ function updateRoadProjectiles(
     }
 
     let consumed = false;
-    const paddleCollision = getRotatedPaddleCollision(
+    const currentPaddleCollision = getRotatedPaddleCollision(
       state,
       frameTime,
       projectile.x,
@@ -2496,6 +2589,18 @@ function updateRoadProjectiles(
       projectile.velocityX,
       projectile.velocityY,
     );
+    const sweptPaddleCollision = projectile.paddleContactLocked
+      ? null
+      : getSweptPaddleCollision(
+        state,
+        frameTime,
+        projectile.x,
+        projectile.y,
+        projectileRadius,
+        projectile.velocityX,
+        projectile.velocityY,
+      );
+    const paddleCollision = sweptPaddleCollision?.collision ?? currentPaddleCollision;
     if (!paddleCollision) {
       projectile.paddleContactLocked = false;
     } else if (projectile.kind !== 'magic') {
@@ -2511,8 +2616,12 @@ function updateRoadProjectiles(
       const returned = resolvePaddleReturnVelocity({
         ballVelocityX: projectile.velocityX,
         ballVelocityY: projectile.velocityY,
-        paddleVelocityX: frameTime <= state.paddleMotionUntil ? state.paddleVelocityX : 0,
-        paddleVelocityY: frameTime <= state.paddleMotionUntil ? state.paddleVelocityY : 0,
+        paddleVelocityX: sweptPaddleCollision?.velocityX ?? (
+          frameTime <= state.paddleMotionUntil ? state.paddleVelocityX : 0
+        ),
+        paddleVelocityY: sweptPaddleCollision?.velocityY ?? (
+          frameTime <= state.paddleMotionUntil ? state.paddleVelocityY : 0
+        ),
         normalX: paddleCollision.normalX,
         normalY: paddleCollision.normalY,
         centerHit: false,
@@ -2755,9 +2864,21 @@ function updateBossPresents(
       present.velocityY = Math.abs(present.velocityY);
     }
     bouncePresentOffBlocks(state, present, frameTime);
-    const collision = getHorizontalCapsuleCollision(
+    const currentCollision = getHorizontalCapsuleCollision(
       present.x, present.y, radius, paddleRect, present.velocityX, present.velocityY,
     );
+    const sweptCollision = present.paddleContactLocked
+      ? null
+      : getSweptPaddleCollision(
+        state,
+        frameTime,
+        present.x,
+        present.y,
+        radius,
+        present.velocityX,
+        present.velocityY,
+      );
+    const collision = sweptCollision?.collision ?? currentCollision;
     if (!collision) present.paddleContactLocked = false;
     else if (!present.paddleContactLocked && present.velocityY > 0) {
       present.y += collision.normalY * (collision.penetration + 0.5);
@@ -3496,7 +3617,12 @@ function updateGame(state: GameState, viewport: GameCanvasViewport, frameTime: n
   const elapsedFrameTime = Math.max(0, frameTime - state.lastFrameTime);
   const deltaTime = Math.min(0.034, elapsedFrameTime / 1_000);
   state.lastFrameTime = frameTime;
-  if (state.phase !== 'ready' && state.phase !== 'won' && state.phase !== 'lost') {
+  if (
+    state.phase !== 'ready' &&
+    state.phase !== 'control-select' &&
+    state.phase !== 'won' &&
+    state.phase !== 'lost'
+  ) {
     state.runElapsedMs += elapsedFrameTime;
   }
   const respawnPaused = isRespawnCountdown(state);
@@ -3514,7 +3640,26 @@ function updateGame(state: GameState, viewport: GameCanvasViewport, frameTime: n
     updateSnow(state, viewport.width, viewport.height, deltaTime);
     updatePhasePaddleReturn(state, frameTime);
   }
-  if (canControlPaddleWithPointer(state.phase) && !respawnPaused && !phasePaddleReturning &&
+  if (
+    canControlPaddleWithPointer(state.phase) &&
+    !respawnPaused &&
+    !phasePaddleReturning &&
+    state.controlMethod === 'follow' &&
+    state.mouseTargetX !== null &&
+    state.mouseTargetY !== null
+  ) {
+    if (frameTime >= state.paddleFrozenUntil) state.paddleResumePending = false;
+    followPointer(
+      state,
+      { x: state.mouseTargetX, y: state.mouseTargetY },
+      viewport.width,
+      viewport.height,
+      frameTime,
+      true,
+    );
+  }
+  if (state.controlMethod === 'relative' &&
+    canControlPaddleWithPointer(state.phase) && !respawnPaused && !phasePaddleReturning &&
     frameTime >= state.paddleFrozenUntil &&
     state.paddleResumePending &&
     state.mouseInside &&
@@ -3530,7 +3675,8 @@ function updateGame(state: GameState, viewport: GameCanvasViewport, frameTime: n
       frameTime,
       false,
     );
-  } else if (canControlPaddleWithPointer(state.phase) && !respawnPaused && !phasePaddleReturning &&
+  } else if (state.controlMethod === 'relative' &&
+    canControlPaddleWithPointer(state.phase) && !respawnPaused && !phasePaddleReturning &&
     frameTime < state.paddleSlowedUntil &&
     state.mouseInside &&
     state.mouseTargetX !== null &&
@@ -3547,6 +3693,14 @@ function updateGame(state: GameState, viewport: GameCanvasViewport, frameTime: n
   }
 
   if (state.phase === 'ready') {
+    state.paddleSweeps = [];
+    state.paddleContactLocked = false;
+    state.ball.x = state.paddleX + PADDLE_WIDTH / 2;
+    state.ball.y = state.paddleY - BALL_RADIUS - 5;
+    return;
+  }
+
+  if (state.phase === 'control-select') {
     state.paddleSweeps = [];
     state.paddleContactLocked = false;
     state.ball.x = state.paddleX + PADDLE_WIDTH / 2;
@@ -3612,21 +3766,25 @@ function updateGame(state: GameState, viewport: GameCanvasViewport, frameTime: n
 
   if (state.phase === 'tutorial-two-intro' || state.phase === 'tutorial-two-playing') {
     updateTutorialTwo(state, viewport, frameTime, deltaTime);
+    state.paddleSweeps = [];
     return;
   }
 
   if (state.phase.startsWith('tutorial-three-') || state.phase === 'tutorial-complete') {
     updateTutorialThree(state, viewport, frameTime, deltaTime);
+    state.paddleSweeps = [];
     return;
   }
 
   if (state.phase.startsWith('road-')) {
     updateRoadPhase(state, viewport, frameTime, deltaTime);
+    state.paddleSweeps = [];
     return;
   }
 
   if (state.phase.startsWith('boss-')) {
     updateBossPhase(state, viewport, frameTime, deltaTime);
+    state.paddleSweeps = [];
     return;
   }
 
@@ -3675,6 +3833,9 @@ function drawCharacter(
     ? 1 - exitProgress
     : state.phase === 'tutorial-complete' ? 0 : 1;
   const takingDamage = frameTime < state.bossHitFlashUntil;
+  const characterImage = takingDamage || state.phase === 'boss-defeated'
+    ? assets.characterDamage ?? assets.character
+    : assets.character;
   const shakeX = takingDamage ? Math.sin((state.bossHitFlashUntil - frameTime) / 18 * Math.PI) * 7 : 0;
   const blinkAlpha = takingDamage && Math.floor(frameTime / 55) % 2 === 0 ? 0.25 : 1;
   const defeatTilt = state.phase === 'boss-defeated'
@@ -3691,7 +3852,7 @@ function drawCharacter(
   context.rotate(defeatTilt);
   drawAsset(
     context,
-    assets.character,
+    characterImage,
     -boss.width / 2 + shakeX,
     -boss.height * 0.9,
     boss.width,
@@ -4330,6 +4491,7 @@ function drawStatusText(
   assets: GameAssets,
   retryStatus: string | null,
   coinBalance: number | null,
+  showControlUnlockNotice: boolean,
 ) {
   context.save();
   context.textAlign = 'center';
@@ -4349,6 +4511,36 @@ function drawStatusText(
     context.fillText('ボールを返す瞬間にバーを動かすと返球方向を制御できるよ', viewport.width / 2, 412);
     context.font = `28px ${viewport.fontFamily}`;
     context.fillText('タップ / クリックでスタート', viewport.width / 2, 490);
+  } else if (state.phase === 'control-select') {
+    context.fillStyle = 'rgba(7, 5, 24, 0.86)';
+    context.fillRect(0, 0, viewport.width, viewport.height);
+    context.fillStyle = '#ffe488';
+    context.font = `30px ${viewport.fontFamily}`;
+    context.fillText('操作法を選んでください', viewport.width / 2, 205);
+
+    const choices = state.controlSelectionDevice === 'mouse'
+      ? [
+        { rect: CONTROL_CHOICE_TOP_RECT, title: 'カーソル操作', description: 'マウスで操作する人向き' },
+        { rect: CONTROL_CHOICE_BOTTOM_RECT, title: 'タッチ操作', description: 'タッチパネルで操作する人向き' },
+      ]
+      : [
+        { rect: CONTROL_CHOICE_TOP_RECT, title: 'スワイプ操作', description: '指で操作する人向き' },
+        { rect: CONTROL_CHOICE_BOTTOM_RECT, title: 'タッチ操作', description: 'タッチペンで操作する人向き' },
+      ];
+    for (const choice of choices) {
+      context.fillStyle = '#d6a83f';
+      context.beginPath();
+      context.roundRect(choice.rect.x, choice.rect.y, choice.rect.width, choice.rect.height, 12);
+      context.fill();
+      context.fillStyle = '#171637';
+      context.fillRect(choice.rect.x + 4, choice.rect.y + 4, choice.rect.width - 8, choice.rect.height - 8);
+      context.fillStyle = '#ffffff';
+      context.font = `26px ${viewport.fontFamily}`;
+      context.fillText(choice.title, viewport.width / 2, choice.rect.y + 43);
+      context.fillStyle = '#f3eaff';
+      context.font = `17px ${viewport.fontFamily}`;
+      context.fillText(choice.description, viewport.width / 2, choice.rect.y + 84);
+    }
   } else if (
     state.phase === 'tutorial-one-countdown' ||
     state.phase === 'road-countdown' ||
@@ -4384,6 +4576,10 @@ function drawStatusText(
     context.fillStyle = 'rgba(7, 5, 24, 0.8)';
     context.fillRect(0, 0, viewport.width, viewport.height);
     context.fillStyle = state.phase === 'won' ? '#ffe488' : '#ff9da8';
+    if (state.phase === 'won' && showControlUnlockNotice) {
+      context.font = `26px ${viewport.fontFamily}`;
+      context.fillText('操作方法が解放されました', viewport.width / 2, 315);
+    }
     context.font = `48px ${viewport.fontFamily}`;
     context.fillText(state.phase === 'won' ? 'CLEAR!' : 'GAME OVER', viewport.width / 2, 380);
     context.fillStyle = '#ffffff';
@@ -4663,6 +4859,12 @@ function getPointerPosition(
   };
 }
 
+function getControlSelectionDevice(pointerType: string): ControlSelectionDevice {
+  return pointerType === 'mouse' || window.matchMedia('(pointer: fine)').matches
+    ? 'mouse'
+    : 'touch';
+}
+
 function getPaddleBlockedRects(state: GameState, frameTime: number) {
   return [
     ...getCombatBlocks(state).filter((block) => block.alive),
@@ -4690,6 +4892,7 @@ function followPointer(
   logicalHeight: number,
   frameTime: number,
   recordMotion: boolean,
+  respectSlow = true,
 ) {
   if (state.phasePaddleReturnStartedAt > 0) return;
   if (frameTime < state.paddleFrozenUntil || frameTime < state.paddleStunnedUntil) {
@@ -4722,7 +4925,7 @@ function followPointer(
     return;
   }
 
-  if (frameTime < state.paddleSlowedUntil) {
+  if (respectSlow && frameTime < state.paddleSlowedUntil) {
     const limited = getSlowedPaddlePosition(
       state.paddleX,
       state.paddleY,
@@ -4781,6 +4984,17 @@ function followPointer(
   state.followBlocked = false;
 }
 
+function warpPaddleToPointer(
+  state: GameState,
+  point: { x: number; y: number },
+  logicalWidth: number,
+  logicalHeight: number,
+  frameTime: number,
+) {
+  state.paddleSweeps = [];
+  followPointer(state, point, logicalWidth, logicalHeight, frameTime, false, false);
+}
+
 function followTouchDelta(
   state: GameState,
   point: { x: number; y: number },
@@ -4834,17 +5048,50 @@ function pointIsInsideRect(point: { x: number; y: number }, rect: Rect) {
 }
 
 function canControlPaddleWithPointer(phase: GamePhase) {
-  return phase !== 'ready' && phase !== 'won' && phase !== 'lost';
+  return phase !== 'ready' && phase !== 'control-select' && phase !== 'won' && phase !== 'lost';
 }
 
 function getGamePointerCursor(state: GameState, point: { x: number; y: number }) {
-  if (state.phase === 'ready') return 'pointer';
+  if (state.phase === 'ready' || (
+    state.phase === 'control-select' &&
+    (pointIsInsideRect(point, CONTROL_CHOICE_TOP_RECT) || pointIsInsideRect(point, CONTROL_CHOICE_BOTTOM_RECT))
+  )) return 'pointer';
   if (
     state.phase === 'won' &&
     (state.debugRun || pointIsInsideRect(point, RANKING_BUTTON_RECT) || pointIsInsideRect(point, SKIP_RANKING_BUTTON_RECT))
   ) return 'pointer';
   if (state.phase === 'lost' && pointIsInsideRect(point, RETRY_BUTTON_RECT)) return 'pointer';
   return 'default';
+}
+
+function readControlUnlockRecord(now = Date.now()) {
+  try {
+    const stored = window.localStorage.getItem(CONTROL_UNLOCK_STORAGE_KEY);
+    if (!stored) return null;
+    const record = parseSnowBreakoutControlUnlockRecord(JSON.parse(stored), now);
+    if (!record) {
+      window.localStorage.removeItem(CONTROL_UNLOCK_STORAGE_KEY);
+      return null;
+    }
+    return record;
+  } catch {
+    try {
+      window.localStorage.removeItem(CONTROL_UNLOCK_STORAGE_KEY);
+    } catch {
+      // localStorage自体が利用できない場合は削除も行わない。
+    }
+    return null;
+  }
+}
+
+function storeControlUnlockRecord(now = Date.now()) {
+  const record: SnowBreakoutControlUnlockRecord = createSnowBreakoutControlUnlockRecord(now);
+  try {
+    window.localStorage.setItem(CONTROL_UNLOCK_STORAGE_KEY, JSON.stringify(record));
+  } catch {
+    // localStorageが使えない場合も現在のタブでは解放状態を維持する。
+  }
+  return record;
 }
 
 function readPendingRankingResult() {
@@ -4921,7 +5168,7 @@ export function SnowBreakoutGame({
   logicalHeight: number;
   startFromBoss?: boolean;
 }) {
-  const { firebaseUser, profile, profileLoading, signOut } = useFirebaseAuth();
+  const { firebaseUser, profile, profileLoading, signOut, unlockSnowBreakoutControls } = useFirebaseAuth();
   const assetsRef = useRef<GameAssets>({});
   const stateRef = useRef<GameState>(createGameState(logicalWidth, logicalHeight));
   const startModeAppliedRef = useRef(false);
@@ -4930,11 +5177,15 @@ export function SnowBreakoutGame({
   const preparedRunIdRef = useRef<string | null>(null);
   const retryRestoredRef = useRef(false);
   const retryChargingRef = useRef(false);
+  const unlockStoredForRunRef = useRef(false);
+  const accountUnlockSyncRef = useRef(false);
   const retryModalModeRef = useRef<'login' | 'coin-purchase' | null>(null);
   const retryStatusRef = useRef<string | null>(null);
   const [pendingRankingResult, setPendingRankingResult] = useState<PendingGameRankingResult | null>(null);
   const [rankingDialogOpen, setRankingDialogOpen] = useState(false);
   const [pendingRetry, setPendingRetry] = useState<PendingRetryState | null>(null);
+  const [controlsUnlocked, setControlsUnlocked] = useState(false);
+  const [showControlUnlockNotice, setShowControlUnlockNotice] = useState(false);
   const rankingMode = GAME_RANKING_MODES.snowBreakoutNormal;
 
   const requestRankingTicket = useCallback(async () => {
@@ -4994,6 +5245,8 @@ export function SnowBreakoutGame({
     setRankingDialogOpen(false);
     retryStatusRef.current = null;
     retryModalModeRef.current = null;
+    unlockStoredForRunRef.current = false;
+    setShowControlUnlockNotice(false);
     try {
       window.sessionStorage.removeItem(PENDING_RANKING_STORAGE_KEY);
       window.sessionStorage.removeItem(PENDING_RETRY_STORAGE_KEY);
@@ -5002,6 +5255,26 @@ export function SnowBreakoutGame({
     }
     void requestRankingTicket();
   }, [logicalHeight, logicalWidth, requestRankingTicket]);
+
+  const storeControlUnlockForClear = useCallback(() => {
+    if (unlockStoredForRunRef.current) return;
+    unlockStoredForRunRef.current = true;
+    const existing = readControlUnlockRecord();
+    const accountUnlocked = profile?.snowBreakoutControlsUnlockedAt !== undefined;
+    storeControlUnlockRecord();
+    if (firebaseUser && !accountUnlocked && !accountUnlockSyncRef.current) {
+      accountUnlockSyncRef.current = true;
+      void unlockSnowBreakoutControls()
+        .catch(() => {
+          // 通信失敗時は30日間の端末保存を残し、次回読み込みまたはログイン時に再同期する。
+        })
+        .finally(() => {
+          accountUnlockSyncRef.current = false;
+        });
+    }
+    setControlsUnlocked(true);
+    setShowControlUnlockNotice(existing === null && !accountUnlocked);
+  }, [firebaseUser, profile?.snowBreakoutControlsUnlockedAt, unlockSnowBreakoutControls]);
 
   const recordPointerSample = useCallback((point: { x: number; y: number }) => {
     const state = stateRef.current;
@@ -5036,9 +5309,42 @@ export function SnowBreakoutGame({
   }, [pendingRetry]);
 
   useEffect(() => {
+    const record = readControlUnlockRecord();
+    setControlsUnlocked(record !== null);
+  }, []);
+
+  useEffect(() => {
+    if (profile?.snowBreakoutControlsUnlockedAt) setControlsUnlocked(true);
+  }, [profile?.snowBreakoutControlsUnlockedAt]);
+
+  useEffect(() => {
+    if (
+      !firebaseUser ||
+      !profile ||
+      profile.snowBreakoutControlsUnlockedAt ||
+      !readControlUnlockRecord() ||
+      accountUnlockSyncRef.current
+    ) return;
+    accountUnlockSyncRef.current = true;
+    void unlockSnowBreakoutControls()
+      .catch(() => {
+        // ローカル解放は保持し、次回読み込みまたはログイン時に再同期する。
+      })
+      .finally(() => {
+        accountUnlockSyncRef.current = false;
+      });
+  }, [firebaseUser, profile, unlockSnowBreakoutControls]);
+
+  useEffect(() => {
     const retry = readPendingRetryState();
     if (retry) {
       const frameTime = performance.now();
+      if (!['relative', 'follow', 'point'].includes(retry.gameState.controlMethod)) {
+        retry.gameState.controlMethod = 'relative';
+      }
+      if (!['mouse', 'touch'].includes(retry.gameState.controlSelectionDevice)) {
+        retry.gameState.controlSelectionDevice = 'touch';
+      }
       retry.gameState.paused = false;
       retry.gameState.pauseStartedAt = 0;
       retry.gameState.totalPausedDuration = frameTime - retry.gameState.lastFrameTime;
@@ -5140,11 +5446,9 @@ export function SnowBreakoutGame({
   useEffect(() => {
     if (!startFromBoss || startModeAppliedRef.current || retryRestoredRef.current) return;
     startModeAppliedRef.current = true;
-    const frameTime = performance.now();
-    const state = createGameState(logicalWidth, logicalHeight, frameTime);
+    const state = createGameState(logicalWidth, logicalHeight, performance.now());
     state.playerHp = 3;
     state.debugRun = true;
-    startBossIntro(state, frameTime);
     stateRef.current = state;
   }, [logicalHeight, logicalWidth, startFromBoss]);
 
@@ -5192,13 +5496,17 @@ export function SnowBreakoutGame({
       assetsRef.current,
       retryStatusRef.current,
       firebaseUser && profile ? profile.coins : null,
+      showControlUnlockNotice,
     );
     drawDialogue(context, state, viewport, visualFrameTime);
     drawPauseOverlay(context, state, viewport);
     if (state.phase === 'won' && !state.debugRun && preparedRunIdRef.current !== ticketRef.current?.runId) {
       window.setTimeout(() => saveCompletedRankingResult(state), 0);
     }
-  }, [firebaseUser, profile, saveCompletedRankingResult]);
+    if (state.phase === 'won' && !unlockStoredForRunRef.current) {
+      window.setTimeout(storeControlUnlockForClear, 0);
+    }
+  }, [firebaseUser, profile, saveCompletedRankingResult, showControlUnlockNotice, storeControlUnlockForClear]);
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
@@ -5206,6 +5514,22 @@ export function SnowBreakoutGame({
     if (!point) return;
     const browserFrameTime = performance.now();
     const state = stateRef.current;
+
+    if (state.phase === 'control-select') {
+      const choseTop = pointIsInsideRect(point, CONTROL_CHOICE_TOP_RECT);
+      const choseBottom = pointIsInsideRect(point, CONTROL_CHOICE_BOTTOM_RECT);
+      if (!choseTop && !choseBottom) return;
+      state.controlMethod = choseTop
+        ? state.controlSelectionDevice === 'mouse' ? 'follow' : 'relative'
+        : 'point';
+      state.mouseTargetX = null;
+      state.mouseTargetY = null;
+      state.lastTouchX = null;
+      state.lastTouchY = null;
+      startSelectedGameMode(state, getGameFrameTime(state, browserFrameTime));
+      event.preventDefault();
+      return;
+    }
 
     if (state.phase === 'won') {
       if (state.debugRun) {
@@ -5265,29 +5589,44 @@ export function SnowBreakoutGame({
         && point.y >= RETRY_BUTTON_RECT.y
         && point.y <= RETRY_BUTTON_RECT.y + RETRY_BUTTON_RECT.height;
       if (!insideRetry) return;
+      if (getControlSelectionDevice(event.pointerType) === 'mouse' && state.controlMethod === 'relative') {
+        state.controlMethod = 'follow';
+      }
       preparePaidRetry();
       event.preventDefault();
       return;
     }
-    if (stateRef.current.phase === 'ready') {
-      startGame(stateRef.current, frameTime);
+    if (state.phase === 'ready') {
+      if (controlsUnlocked) {
+        state.phase = 'control-select';
+        state.controlSelectionDevice = getControlSelectionDevice(event.pointerType);
+        state.mouseTargetX = null;
+        state.mouseTargetY = null;
+        event.preventDefault();
+        return;
+      }
+      state.controlMethod = getControlSelectionDevice(event.pointerType) === 'mouse' ? 'follow' : 'relative';
+      startSelectedGameMode(state, frameTime);
     }
     recordPointerSample(point);
-    if (event.pointerType === 'mouse') {
-      stateRef.current.mouseInside = true;
-      stateRef.current.mouseTargetX = point.x;
-      stateRef.current.mouseTargetY = point.y;
-      followPointer(stateRef.current, point, logicalWidth, logicalHeight, frameTime, false);
+    if (event.pointerType === 'mouse' && state.controlMethod === 'follow') {
+      state.mouseInside = true;
+      state.mouseTargetX = point.x;
+      state.mouseTargetY = point.y;
       event.preventDefault();
       return;
     }
 
-    stateRef.current.activePointerId = event.pointerId;
-    stateRef.current.lastTouchX = point.x;
-    stateRef.current.lastTouchY = point.y;
+    state.activePointerId = event.pointerId;
+    if (state.controlMethod === 'relative') {
+      state.lastTouchX = point.x;
+      state.lastTouchY = point.y;
+    } else if (state.controlMethod === 'point') {
+      warpPaddleToPointer(state, point, logicalWidth, logicalHeight, frameTime);
+    }
     event.currentTarget.setPointerCapture(event.pointerId);
     event.preventDefault();
-  }, [logicalHeight, logicalWidth, pendingRankingResult, preparePaidRetry, recordPointerSample, resetToInitialState, saveCompletedRankingResult]);
+  }, [controlsUnlocked, logicalHeight, logicalWidth, pendingRankingResult, preparePaidRetry, recordPointerSample, resetToInitialState, saveCompletedRankingResult]);
 
   const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     const state = stateRef.current;
@@ -5301,18 +5640,19 @@ export function SnowBreakoutGame({
     if (isMouse) event.currentTarget.style.cursor = getGamePointerCursor(state, point);
     if (!canControlPaddleWithPointer(state.phase)) return;
     recordPointerSample(point);
-    if (isMouse) {
+    if (isMouse && state.controlMethod === 'follow') {
       state.mouseTargetX = point.x;
       state.mouseTargetY = point.y;
-      followPointer(
+    } else if (state.controlMethod === 'point') {
+      if (state.activePointerId !== event.pointerId) return;
+      warpPaddleToPointer(
         state,
         point,
         logicalWidth,
         logicalHeight,
         getGameFrameTime(state, performance.now()),
-        true,
       );
-    } else {
+    } else if (state.controlMethod === 'relative') {
       followTouchDelta(
         state,
         point,
@@ -5345,25 +5685,23 @@ export function SnowBreakoutGame({
     stateRef.current.mouseTargetY = point.y;
     event.currentTarget.style.cursor = getGamePointerCursor(stateRef.current, point);
     if (!canControlPaddleWithPointer(stateRef.current.phase)) return;
-    followPointer(
-      stateRef.current,
-      point,
-      logicalWidth,
-      logicalHeight,
-      getGameFrameTime(stateRef.current, performance.now()),
-      false,
-    );
+    if (stateRef.current.controlMethod !== 'follow') {
+      stateRef.current.mouseTargetX = null;
+      stateRef.current.mouseTargetY = null;
+    }
   }, [logicalHeight, logicalWidth]);
 
   const handlePointerLeave = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (event.pointerType === 'mouse') {
       event.currentTarget.style.cursor = 'default';
       stateRef.current.mouseInside = false;
-      stateRef.current.mouseTargetX = null;
-      stateRef.current.mouseTargetY = null;
-      stateRef.current.paddleVelocityX = 0;
-      stateRef.current.paddleVelocityY = 0;
-      stateRef.current.paddleMotionUntil = 0;
+      if (stateRef.current.controlMethod === 'follow') {
+        stateRef.current.mouseTargetX = null;
+        stateRef.current.mouseTargetY = null;
+        stateRef.current.paddleVelocityX = 0;
+        stateRef.current.paddleVelocityY = 0;
+        stateRef.current.paddleMotionUntil = 0;
+      }
     }
   }, []);
 
@@ -5381,7 +5719,7 @@ export function SnowBreakoutGame({
         <FixedGameCanvas
           logicalWidth={logicalWidth}
           logicalHeight={logicalHeight}
-          ariaLabel="サンタ・クレースの挑戦。スマートフォンではゲーム画面の黒背景を含むドラッグまたはスワイプの移動量に合わせて、PCではゲーム画面全体のマウス位置にバーが追従します。"
+          ariaLabel="サンタ・クレースの挑戦。クリア後はスマートフォンでスワイプ操作とタッチ操作、PCでカーソル操作とタッチ操作を選べます。"
           render={render}
           continuous
         />

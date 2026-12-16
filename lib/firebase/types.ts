@@ -26,6 +26,7 @@ export type SiteUser = {
   role: UserRole;
   backAlleyConfirmed: boolean;
   adultConfirmed: boolean;
+  snowBreakoutControlsUnlockedAt?: Timestamp;
   stripeCustomerId?: string;
   stripeSubscriptions?: Partial<Record<UserTicket, StripeSubscriptionState>>;
   createdAt?: Timestamp;

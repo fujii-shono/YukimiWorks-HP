@@ -68,6 +68,7 @@ export const ROAD_ENEMY_FADE_DURATION = 2_000;
 export const ROAD_SPECIAL_TELEGRAPH_DURATION = 260;
 export const ROAD_SLOW_DURATION = 1_000;
 export const ROAD_SLOWED_PADDLE_SPEED = 180;
+export const SNOW_BREAKOUT_CONTROL_UNLOCK_DURATION = 30 * 24 * 60 * 60 * 1_000;
 export const ENEMY_HEART_DOWNWARD_REFLECT_CHANCE = 0.3;
 export const BOSS_MAX_HP = 100;
 export const BOSS_PHASE_TWO_HP = 66;
@@ -80,6 +81,34 @@ export const SNOW_BREAKOUT_SCORE = {
   paddleReturn: 1,
   bossDefeat: 1_000,
 } as const;
+
+export type SnowBreakoutControlUnlockRecord = {
+  version: 1;
+  unlockedAt: number;
+  expiresAt: number;
+};
+
+export function createSnowBreakoutControlUnlockRecord(now = Date.now()) {
+  return {
+    version: 1,
+    unlockedAt: now,
+    expiresAt: now + SNOW_BREAKOUT_CONTROL_UNLOCK_DURATION,
+  } satisfies SnowBreakoutControlUnlockRecord;
+}
+
+export function parseSnowBreakoutControlUnlockRecord(value: unknown, now = Date.now()) {
+  if (!value || typeof value !== 'object') return null;
+  const record = value as Partial<SnowBreakoutControlUnlockRecord>;
+  if (
+    record.version !== 1 ||
+    typeof record.unlockedAt !== 'number' ||
+    !Number.isFinite(record.unlockedAt) ||
+    typeof record.expiresAt !== 'number' ||
+    !Number.isFinite(record.expiresAt)
+  ) return null;
+  if (record.expiresAt <= now) return null;
+  return record as SnowBreakoutControlUnlockRecord;
+}
 
 export function canAwardSnowBreakoutScore(phase: string) {
   return phase === 'road-playing' || phase === 'boss-playing';

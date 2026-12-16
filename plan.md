@@ -1,3 +1,11 @@
+# 会社HPとサークルのデザイン分離・会社フォームの選択欄
+
+- `AGENTS.md` と `SPEC.md` からサイト別の基準を参照し、サークル側のゲーム内canvasを対象外にする。
+- 会社側の問い合わせと営業リンク管理の選択欄を、`components/corporate/CorporateSelect.tsx` と会社範囲のCSSで統一する。選択肢・送信値・営業リンクの機能やAPIは変えない。
+- 変更ファイルのlint・型・差分を確認する。実ブラウザ確認には既存ルールどおり事前許可が必要。全テスト・本番ビルドはこの変更の対象外。
+
+---
+
 # 共通本文エディターのファイルリンク
 
 ## 対応する仕様
@@ -3672,3 +3680,61 @@
 ### 懸念点・制約
 
 - ブラウザ確認はユーザーの許可が必要なため、許可がない場合は未実施とする
+# 営業リンク管理
+
+## 対応する仕様
+
+- サークル側のFirebase Authenticationと`users/{uid}.role == "admin"`を共用する
+- 会社ヘッダーに管理者限定の設定メニューを追加し、会社ページではサークル側の固定アカウント管理を非表示にする
+- 未ログイン・一般アカウントでは管理案内を出さず404を表示する
+- 会社別一覧でPDFを追加・差し替え・取り外す。1社1件・1URLのまま、未添付時はHPへ、添付時はPDFを直接表示する。
+- 右下のフロートボタンからモーダルを開いてリンクを発行する
+- `/proposal/短い表記-推測困難なID`から会社内ページへ転送する
+- 送信経路と送付日は保持せず、発行日をサーバー側で自動記録する
+- 会社名検索、閲覧状況、有効なリンクのみ表示の絞り込みと、会社単位の一覧を提供する
+- 1社につきリンク1件に制限し、無効化・再有効化に加えて削除を提供する
+- HEAD、既知Bot、リンクプレビュー、短時間の連続アクセスを除外し、IPと閲覧者識別Cookieを保存しない
+
+## 実装方針
+
+- 管理APIはすべて`requireFirebaseAdmin`でIDトークンとFirestoreの管理者権限を検証する
+- Firestoreの`salesProposals`を正本とし、会社名、URL用表記、発行日、有効状態、アクセス集計を保存する
+- 正規化した会社名のロック文書をトランザクションで管理し、同時操作を含めて1社1リンクを保証する
+- URLのIDは`randomBytes(16)`による128-bitのBase64URL文字列とし、URL用表記は小文字英数字とハイフンに制限する
+- HPリンクの転送先はコード上の既存会社ページ許可リストからだけ選択でき、サーバーでも同じ許可リストを検証する
+- PDFは3 MiBまでを管理者APIから非公開Storageへ保存し、公開営業URLでサーバーが有効な最新版だけを配信する。差し替え・取り外し時は旧ファイルを非公開のまま削除する。
+- アクセス数はリンク文書のトランザクションで加算し、60秒以内の連続GETはリンク単位で除外する
+
+## 変更予定のファイルと理由
+
+- `components/corporate/CorporateLayout.tsx`, `components/corporate/CorporateAdminLink.tsx`, `app/globals.css`: 管理者限定の歯車と管理画面のレスポンシブUI
+- `app/sales-links/page.tsx`, `components/corporate/SalesLinkManager.tsx`: 管理者ガード、発行、コピー、更新、会社別一覧、絞り込み
+- `data/corporateProposalDestinations.ts`: HPリンクの許可された既存ページを一元管理
+- `lib/sales-proposals/**`: 型、入力検証、ステータス判定、Bot/プレビュー除外、Firestore・Storage処理
+- `app/api/sales-proposals/**`: 一覧取得、作成、更新、削除を管理者限定APIとして実装
+- `app/proposal/[slug]/route.ts`: 内部ページ転送、アクセス集計、無効化の反映
+- `firestore.rules`: 営業データへのクライアント直接アクセスを拒否
+- `app/robots.ts`, `lib/siteDiscovery.ts`: 管理画面と専用URLを検索対象から除外
+- `tests/sales-proposals/tracking.test.ts`: 閲覧状態とBot・プレビュー・短時間連続アクセス除外の再発防止
+
+## 影響範囲
+
+- 会社サイトの共通ヘッダーと新規管理画面
+- Firestoreの`salesProposals`
+- `/proposal/*`のサーバー配信とクローラー制御
+- サークル管理画面、既存の`/go`アクセス分析、メール送信機能は変更しない
+
+## 検証方法
+
+- 追加する単体テストで0回・1回・2回以の表示、Bot/プレビュー/HEAD/連続GET除外を確認する
+- Firebase Emulatorが利用できる場合は未ログイン・一般・管理者API、1社1リンク制約、転送、無効化、削除を確認する
+- `npm run lint`、`npx tsc --noEmit --incremental false`、`npm run build`を実行する
+- ブラウザ確認はAGENTS.mdの指定に従い、必要な場合は実行前に許可を得る
+
+## 懸念点・制約・未確定事項
+
+- CookieやIPを用いないため、短時間内の別人のアクセスも同一リンクでは重複として除外される可能性がある
+- Bot判定はUser-Agentとプレビュー用ヘッダーによるため、識別情報を偽装する自動取得まで完全に除外はできない
+- Firebase RulesとStorage Rulesの本番反映、Vercelへのデプロイは別途確認後に行う
+
+---

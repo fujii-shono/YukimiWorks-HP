@@ -61,6 +61,11 @@ service firebase.storage {
       allow delete: if isAdmin();
     }
 
+    // Proposal PDFs are served only by the company link through the server Admin SDK.
+    match /private/sales-proposals/{allPaths=**} {
+      allow read, write: if false;
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

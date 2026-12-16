@@ -16,3 +16,6 @@ private-content/
 firebase-debug.log
 firestore-debug.log
 ui-debug.log
+
+# Local Firebase emulator snapshots
+/firebase-export-*/

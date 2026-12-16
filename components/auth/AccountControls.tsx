@@ -185,7 +185,8 @@ export function AccountControls() {
     pathname.startsWith('/contact/') ||
     pathname.startsWith('/products') ||
     pathname.startsWith('/tech-notes') ||
-    pathname.startsWith('/kakaritsuke');
+    pathname.startsWith('/kakaritsuke') ||
+    pathname.startsWith('/sales-links');
 
   if (isCorporatePage) return null;
 

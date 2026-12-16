@@ -78,3 +78,15 @@ export async function requireFirebaseAdmin(request: Request) {
 
   return decodedToken;
 }
+
+export async function isFirebaseAdminSession(sessionCookie: string | undefined) {
+  if (!sessionCookie) return false;
+  try {
+    const { auth, db } = getFirebaseAdminServices();
+    const decodedToken = await auth.verifySessionCookie(sessionCookie, true);
+    const userSnapshot = await db.collection('users').doc(decodedToken.uid).get();
+    return userSnapshot.data()?.role === 'admin';
+  } catch {
+    return false;
+  }
+}

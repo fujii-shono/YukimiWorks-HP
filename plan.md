@@ -6,6 +6,47 @@
 
 ---
 
+## 2026年12月17日 企業プロダクトの整理とMEGA製作所画像更新
+
+### 対応する仕様
+
+- 会社HPの企業プロダクトから「AIphone AI電話代行」と「社内文書検索システム（OCR + ローカルLLM）」を削除する
+- 企業プロダクトは「同時SNS投稿ツール PORTLINK」と「MEGA製作所」の2件とする
+- MEGA製作所のサムネイルと個別LPで、支給されたWebP画像を使用する
+
+### 実装方針
+
+- `data/corporateProducts.ts`を正本とし、2製品のデータを削除することで、企業トップ、一覧、個別LP、サイトマップ、営業リンク候補、`llms.txt`からも一貫して除外する
+- 削除した製品IDは静的生成対象から外れ、個別URLのデータ参照時は404とする
+- MEGA製作所は支給ファイルを`public/products/`に配置し、寸法もデータに反映する
+- 削除した製品専用の未参照画像も削除する
+
+### 変更予定のファイルと理由
+
+- `SPEC.md`, `plan.md` — 製品数、表示対象、MEGA製作所の画像仕様を更新する
+- `data/corporateProducts.ts` — 削除対象の製品データを削除し、MEGA製作所の画像参照と寸法を更新する
+- `public/products/mega-factory-og.webp` — 支給されたMEGA製作所画像を配置する
+- `public/products/ai-reception-thumbnail.png`, `public/products/aiphone-history-thumbnail.png`, `public/products/local-llm-search-thumbnail.png`, `public/products/mega-factory-thumbnail.png` — 削除製品用と差し替え前の不要画像を削除する
+
+### 影響範囲
+
+- 企業トップと`/products`の一覧、`/products/[id]`の個別LPとメタデータ
+- HTMLサイトマップ、XMLサイトマップ、`llms.txt`、営業リンクの遷移先候補
+- サークル側の作品データと、「かかりつけ開発室」の一般的な開発事例は変更しない
+
+### 検証方法
+
+- 削除対象の名称・ID・画像参照が運用コードに残っていないことを検索する
+- 支給WebPの形式、寸法、ファイル容量を確認する
+- `npm run lint`、`npx tsc --noEmit --incremental false`、`npm run build`を実行する
+- ブラウザ確認は事前許可が必要なため、許可がない場合は未実施とする
+
+### 懸念点・制約
+
+- 削除対象の旧個別URLに専用のリダイレクトは追加せず、既存の個別LPのデータ参照仕様により404とする
+
+---
+
 # 共通本文エディターのファイルリンク
 
 ## 対応する仕様

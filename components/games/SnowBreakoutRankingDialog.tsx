@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useFirebaseAuth } from '@/components/auth/FirebaseAuthProvider';
 import { formatSnowBreakoutClearTime } from '@/lib/games/snowBreakout';
 import {
@@ -13,6 +13,7 @@ import {
   type PublicGameRankingEntry,
 } from '@/lib/games/rankings';
 const OPEN_ACCOUNT_EVENT = 'yukimi:open-account';
+const RANKING_TABS = [GAME_RANKING_MODES.snowBreakoutNormal, GAME_RANKING_MODES.snowBreakoutHard];
 
 export function SnowBreakoutRankingDialog({
   result,
@@ -36,11 +37,24 @@ export function SnowBreakoutRankingDialog({
   const [improved, setImproved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [insufficientCoins, setInsufficientCoins] = useState(false);
-  const gameId = result?.gameId ?? mode.gameId;
-  const modeId = result?.modeId ?? mode.modeId;
-  const rulesVersion = result?.rulesVersion ?? mode.rulesVersion;
+  const resultMode = RANKING_TABS.find((tab) => tab.modeId === result?.modeId) ?? mode;
+  const [activeMode, setActiveMode] = useState<GameRankingMode>(resultMode);
+  const latestEntriesRequest = useRef(0);
+  const gameId = activeMode.gameId;
+  const modeId = activeMode.modeId;
+  const rulesVersion = activeMode.rulesVersion;
+
+  const selectRankingMode = (nextMode: GameRankingMode) => {
+    if (activeMode.modeId === nextMode.modeId) return;
+    latestEntriesRequest.current += 1;
+    setEntries([]);
+    setMine(null);
+    setLoadingEntries(true);
+    setActiveMode(nextMode);
+  };
 
   const loadEntries = useCallback(async () => {
+    const requestId = ++latestEntriesRequest.current;
     setLoadingEntries(true);
     try {
       const query = new URLSearchParams({
@@ -58,13 +72,15 @@ export function SnowBreakoutRankingDialog({
       }
       const response = await fetch(`/api/games/leaderboard?${query}`, { headers, cache: 'no-store' });
       const body = await response.json() as { entries?: PublicGameRankingEntry[]; mine?: PersonalGameRankingEntry | null };
+      if (requestId !== latestEntriesRequest.current) return;
       setEntries(response.ok && Array.isArray(body.entries) ? body.entries : []);
       setMine(response.ok ? body.mine ?? null : null);
     } catch {
+      if (requestId !== latestEntriesRequest.current) return;
       setEntries([]);
       setMine(null);
     } finally {
-      setLoadingEntries(false);
+      if (requestId === latestEntriesRequest.current) setLoadingEntries(false);
     }
   }, [firebaseUser, gameId, modeId, rulesVersion]);
 
@@ -116,7 +132,8 @@ export function SnowBreakoutRankingDialog({
       }
       setImproved(body.improvesBest === true);
       setSubmitted(true);
-      await loadEntries();
+      if (activeMode.modeId === resultMode.modeId) await loadEntries();
+      else selectRankingMode(resultMode);
       onSubmitted?.();
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'ランキングへ登録できませんでした。');
@@ -129,6 +146,16 @@ export function SnowBreakoutRankingDialog({
     window.dispatchEvent(new CustomEvent(OPEN_ACCOUNT_EVENT, {
       detail: { view: 'settings', returnTo: `${window.location.pathname}${window.location.search}` },
     }));
+  };
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, selectedModeId: string) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const nextMode = selectedModeId === GAME_RANKING_MODES.snowBreakoutNormal.modeId
+      ? GAME_RANKING_MODES.snowBreakoutHard
+      : GAME_RANKING_MODES.snowBreakoutNormal;
+    selectRankingMode(nextMode);
+    event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-mode-id="${nextMode.modeId}"]`)?.focus();
   };
 
   return (
@@ -182,8 +209,26 @@ export function SnowBreakoutRankingDialog({
 
         {error ? <p className="form-error" role="alert">{error}</p> : null}
 
-        <section className="game-ranking-list" aria-labelledby={`${titleId}-list`}>
-          <h3 id={`${titleId}-list`}>通常モード</h3>
+        <div className="game-ranking-tabs" role="tablist" aria-label="ランキングのモード">
+          {RANKING_TABS.map((tab) => (
+            <button
+              key={tab.modeId}
+              id={`${titleId}-${tab.modeId}-tab`}
+              type="button"
+              role="tab"
+              data-mode-id={tab.modeId}
+              aria-selected={activeMode.modeId === tab.modeId}
+              aria-controls={`${titleId}-ranking-panel`}
+              tabIndex={activeMode.modeId === tab.modeId ? 0 : -1}
+              onClick={() => selectRankingMode(tab)}
+              onKeyDown={(event) => handleTabKeyDown(event, tab.modeId)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <section className="game-ranking-list" id={`${titleId}-ranking-panel`} role="tabpanel" aria-labelledby={`${titleId}-${activeMode.modeId}-tab`}>
           {mine ? (
             <div className="game-ranking-mine">
               <strong>あなたの記録</strong>

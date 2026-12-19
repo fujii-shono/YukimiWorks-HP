@@ -45,6 +45,10 @@ test('STARTボタン直下にランキングボタンと閲覧専用ダイアロ
   assert.match(gameDetailSource, /START[\s\S]*GameRankingButton/);
   assert.match(gameRankingButtonSource, />\s*ランキング\s*</);
   assert.match(rankingDialogSource, /result \? 'ランキング登録' : 'ランキング'/);
+  assert.match(rankingDialogSource, /role="tablist"/);
+  assert.match(rankingDialogSource, /RANKING_TABS\.map/);
+  assert.match(rankingDialogSource, /setActiveMode\(nextMode\)/);
+  assert.match(rankingDialogSource, /const modeId = activeMode\.modeId/);
   assert.match(rankingDialogSource, /entries\.slice\(0, 100\)/);
 });
 

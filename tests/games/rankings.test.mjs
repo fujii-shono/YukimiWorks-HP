@@ -41,7 +41,8 @@ test('ランキングはゲーム・モード・ルール版で分離する', ()
   assert.equal(getGameRankingKey('snow-breakout', 'normal', '1'), 'snow-breakout__normal__v1');
   assert.equal(getGameRankingKey('snow-breakout', 'hard', '1'), 'snow-breakout__hard__v1');
   assert.equal(getGameRankingMode(normal.gameId, normal.modeId, normal.rulesVersion)?.label, '通常モード');
-  assert.equal(getGameRankingMode(normal.gameId, 'hard', normal.rulesVersion), null);
+  assert.equal(getGameRankingMode(normal.gameId, 'hard', normal.rulesVersion)?.label, 'ハードモード');
+  assert.notEqual(getGameRankingKey(normal.gameId, 'hard', normal.rulesVersion), getGameRankingKey(normal.gameId, normal.modeId, normal.rulesVersion));
 });
 test('run ticketはモードを署名し、改ざんされた署名を拒否する', () => {
   const ticket = issueGameRunTicket(normal.gameId, normal.modeId, normal.rulesVersion);
@@ -62,6 +63,7 @@ test('ランキング名は正規化し、空文字と31文字以上を拒否す
 
 test('加点履歴からスコアを再計算する', () => {
   assert.deepEqual(verifySubmittedGameReplay(validReplay())?.score, 1011);
+  assert.deepEqual(verifySubmittedGameReplay(validReplay({ modeId: 'hard' }))?.score, 1011);
   assert.equal(verifySubmittedGameReplay(validReplay({ score: 9999 })), null);
 });
 

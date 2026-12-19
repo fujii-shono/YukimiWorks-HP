@@ -1,6 +1,7 @@
 export const SNOW_BREAKOUT_GAME_ID = 'snow-breakout';
 export const SNOW_BREAKOUT_RULES_VERSION = '1';
 export const SNOW_BREAKOUT_NORMAL_MODE_ID = 'normal';
+export const SNOW_BREAKOUT_HARD_MODE_ID = 'hard';
 export const GAME_RANKING_COIN_COST = 3;
 export const GAME_RETRY_COIN_COST = 1;
 
@@ -19,6 +20,14 @@ export const GAME_RANKING_MODES = {
     modeId: SNOW_BREAKOUT_NORMAL_MODE_ID,
     rulesVersion: SNOW_BREAKOUT_RULES_VERSION,
     label: '通常モード',
+    logicalWidth: 540,
+    logicalHeight: 800,
+  },
+  snowBreakoutHard: {
+    gameId: SNOW_BREAKOUT_GAME_ID,
+    modeId: SNOW_BREAKOUT_HARD_MODE_ID,
+    rulesVersion: SNOW_BREAKOUT_RULES_VERSION,
+    label: 'ハードモード',
     logicalWidth: 540,
     logicalHeight: 800,
   },

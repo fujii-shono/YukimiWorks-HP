@@ -30,6 +30,17 @@ test('ゲーム個別ページにOGP画像をサムネイル表示する', () =>
   assert.match(gameDetailSource, /browser-game-detail-thumbnail/);
 });
 
+test('ハードモード入口をボスから挑戦の下に表示し、道中から始める', () => {
+  assert.match(gameDetailSource, /ボスから挑戦[\s\S]*ハードモード/);
+  assert.match(gameDetailSource, /\/play\?mode=hard/);
+  assert.match(snowBreakoutSource, /if \(state\.hardMode\) \{\s*startRoadCountdown\(state, frameTime\)/);
+});
+
+test('ハードでボスから挑戦する入口はハード設定とボス開始を併用する', () => {
+  assert.match(gameDetailSource, /\/play\?mode=hard&start=boss/);
+  assert.match(snowBreakoutSource, /state\.debugRun = startFromBoss;\s*state\.hardMode = hardMode;/);
+});
+
 test('STARTボタン直下にランキングボタンと閲覧専用ダイアログを表示する', () => {
   assert.match(gameDetailSource, /START[\s\S]*GameRankingButton/);
   assert.match(gameRankingButtonSource, />\s*ランキング\s*</);
@@ -100,7 +111,7 @@ test('クリア後は端末別の操作方法を選択できる', () => {
 
 test('開始前と終了後はバーを追従させず、Canvas内ボタン上ではクリック可能なカーソルにする', () => {
   assert.match(snowBreakoutSource, /function canControlPaddleWithPointer[\s\S]*phase !== 'ready'[\s\S]*phase !== 'won'[\s\S]*phase !== 'lost'/);
-  assert.match(snowBreakoutSource, /canControlPaddleWithPointer\(state\.phase\) && !respawnPaused/);
+  assert.match(snowBreakoutSource, /canControlPaddleWithPointer\(state\.phase\) && !phasePaddleReturning/);
   assert.match(snowBreakoutSource, /if \(!canControlPaddleWithPointer\(state\.phase\)\) return;/);
   assert.match(snowBreakoutSource, /pointIsInsideRect\(point, RANKING_BUTTON_RECT\)/);
   assert.match(snowBreakoutSource, /event\.currentTarget\.style\.cursor = getGamePointerCursor/);

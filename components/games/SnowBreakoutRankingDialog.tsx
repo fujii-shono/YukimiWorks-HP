@@ -7,6 +7,7 @@ import { formatSnowBreakoutClearTime } from '@/lib/games/snowBreakout';
 import {
   GAME_RANKING_COIN_COST,
   GAME_RANKING_MODES,
+  type GameRankingMode,
   type PendingGameRankingResult,
   type PersonalGameRankingEntry,
   type PublicGameRankingEntry,
@@ -17,10 +18,12 @@ export function SnowBreakoutRankingDialog({
   result,
   onClose,
   onSubmitted,
+  mode = GAME_RANKING_MODES.snowBreakoutNormal,
 }: {
   result?: PendingGameRankingResult | null;
   onClose: () => void;
   onSubmitted?: () => void;
+  mode?: GameRankingMode;
 }) {
   const titleId = useId();
   const { firebaseUser, profile, profileLoading, configured, signIn, signOut } = useFirebaseAuth();
@@ -33,10 +36,9 @@ export function SnowBreakoutRankingDialog({
   const [improved, setImproved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [insufficientCoins, setInsufficientCoins] = useState(false);
-  const rankingMode = GAME_RANKING_MODES.snowBreakoutNormal;
-  const gameId = result?.gameId ?? rankingMode.gameId;
-  const modeId = result?.modeId ?? rankingMode.modeId;
-  const rulesVersion = result?.rulesVersion ?? rankingMode.rulesVersion;
+  const gameId = result?.gameId ?? mode.gameId;
+  const modeId = result?.modeId ?? mode.modeId;
+  const rulesVersion = result?.rulesVersion ?? mode.rulesVersion;
 
   const loadEntries = useCallback(async () => {
     setLoadingEntries(true);

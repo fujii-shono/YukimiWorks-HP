@@ -64,9 +64,17 @@ export default async function BrowserGamePage({ params }: { params: Promise<{ id
           </Link>
           <GameRankingButton componentId={game.componentId} />
           {game.componentId === 'snow-breakout' ? (
-            <Link href={`/games/${game.id}/play?start=boss`} className="pixel-button browser-game-boss-start-button">
-              ボスから挑戦
-            </Link>
+            <>
+              <Link href={`/games/${game.id}/play?start=boss`} className="pixel-button browser-game-boss-start-button">
+                ボスから挑戦
+              </Link>
+              <Link href={`/games/${game.id}/play?mode=hard`} className="pixel-button browser-game-boss-start-button">
+                ハードモード
+              </Link>
+              <Link href={`/games/${game.id}/play?mode=hard&start=boss`} className="pixel-button browser-game-boss-start-button">
+                ハードでボスから挑戦
+              </Link>
+            </>
           ) : null}
         </div>
       </section>

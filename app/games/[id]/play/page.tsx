@@ -33,17 +33,18 @@ export default async function BrowserGamePlayPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ start?: string | string[] }>;
+  searchParams: Promise<{ start?: string | string[]; mode?: string | string[] }>;
 }) {
   const { id } = await params;
-  const { start } = await searchParams;
+  const { start, mode } = await searchParams;
   const game = getBrowserGame(id);
   if (!game) notFound();
   const startFromBoss = game.componentId === 'snow-breakout' && start === 'boss';
+  const hardMode = game.componentId === 'snow-breakout' && mode === 'hard';
 
   return (
     <main className="browser-game-play-page">
-      <BrowserGameRenderer game={game} startFromBoss={startFromBoss} />
+      <BrowserGameRenderer game={game} startFromBoss={startFromBoss} hardMode={hardMode} />
     </main>
   );
 }

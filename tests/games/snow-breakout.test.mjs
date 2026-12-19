@@ -10,6 +10,7 @@ import {
   BOSS_PHASE_ONE_BLOCK_LAYOUT,
   BOSS_PHASE_THREE_BLOCK_LAYOUT,
   BOSS_PHASE_TWO_BLOCK_LAYOUT,
+  HARD_BOSS_BLOCK_LAYOUTS,
   BOSS_OWNED_BALL_PADDLE_LOCK_DISTANCE,
   BOSS_CONTACT_DAMAGE_COOLDOWN,
   BOSS_CONTACT_DAMAGE_ZONE_PADDING,
@@ -20,6 +21,8 @@ import {
   SNOW_BREAKOUT_RAPID_REFLECTION_SPEED,
   SNOW_BREAKOUT_SCORE,
   ROAD_DURATION,
+  ROAD_FREEZE_DURATION,
+  ROAD_SLOW_DURATION,
   ROAD_FIRST_ENEMY_SPAWN_DELAY,
   TUTORIAL_ONE_DIALOGUE_GAP_DURATION,
   TUTORIAL_ONE_DIALOGUE_MESSAGE_DURATION,
@@ -38,6 +41,12 @@ import {
   getCountdownFadeAlpha,
   getBossNotePosition,
   getNextBossSkill,
+  getNextHardBossSkill,
+  getHardLaserEndX,
+  getHardLaserWidth,
+  getHardRotatingLaserAngle,
+  getHardRotatedLaserSegment,
+  getHardBarrierBreakSchedule,
   getNextBossBarrierSkill,
   getNextBossPostBarrierSkill,
   forceUpwardPaddleReturnY,
@@ -72,7 +81,17 @@ import {
   getRoadProgress,
   getRoadRemainingSeconds,
   getRoadSpecialAttackChance,
+  getHardCrystalSpawnX,
+  getHardFallingIcicleSpeed,
+  getBossFallingIcicleDuration,
+  getHardBossSkillMessage,
   getRoadTripleShotVelocities,
+  getStockingIcicleVelocities,
+  getHardPresentLaunchVelocity,
+  isHardBluePresent,
+  getBossPresentSpawnY,
+  canFinishHardFallingIcicleAttack,
+  shouldKeepRoadProjectileInView,
   getRandomDownwardVelocity,
   formatSnowBreakoutClearTime,
   getReflectedMagicBlockDamage,
@@ -82,6 +101,7 @@ import {
   getEaseOutCubicProgress,
   getEaseInCubicProgress,
   getBossDefeatTiltRadians,
+  getBossDefeatReturnTiltRadians,
   getBossPhaseThreeOpeningStep,
   getFloatingBallTakePosition,
   createSnowBreakoutControlUnlockRecord,
@@ -201,6 +221,62 @@ test('ボスのつららは9秒間隔で、踊りは12秒で一周する', () =>
   assert.equal(BOSS_ICICLE_INTERVAL, 9_000);
   assert.equal(getBossDanceRotation(0), 0);
   assert.ok(Math.abs(getBossDanceRotation(12_000) - Math.PI * 2) < 0.0001);
+});
+
+test('ハードのブロック配置と攻撃順は各段階で指定どおり進む', () => {
+  const row = (blocks, y) => blocks.filter((block) => block.y === y).map((block) => block.kind);
+  assert.deepEqual(row(HARD_BOSS_BLOCK_LAYOUTS[1], 300), Array(5).fill('violet'));
+  assert.deepEqual(row(HARD_BOSS_BLOCK_LAYOUTS[1], 350), Array(5).fill('gold'));
+  assert.deepEqual(row(HARD_BOSS_BLOCK_LAYOUTS[2], 300), Array(5).fill('star'));
+  assert.deepEqual(row(HARD_BOSS_BLOCK_LAYOUTS[2], 350), Array(3).fill('violet'));
+  assert.deepEqual(row(HARD_BOSS_BLOCK_LAYOUTS[3], 350), Array(4).fill('star'));
+  assert.equal(getNextHardBossSkill(1, 'none'), 'icicle-volley');
+  assert.equal(getNextHardBossSkill(1, 'icicle-volley'), 'music');
+  assert.equal(getNextHardBossSkill(1, 'music'), 'dance');
+  assert.equal(getNextHardBossSkill(1, 'dance'), 'icicle-volley');
+  assert.equal(getNextHardBossSkill(2, 'present'), 'snow');
+  assert.equal(getNextHardBossSkill(2, 'snow'), 'falling-icicle');
+  assert.equal(getNextHardBossSkill(2, 'falling-icicle'), 'present');
+  assert.equal(getNextHardBossSkill(3, 'laser'), 'present');
+  assert.equal(getNextHardBossSkill(3, 'present'), 'icicle-crystal');
+  assert.equal(getNextHardBossSkill(3, 'icicle-crystal'), 'laser-flank');
+  assert.equal(getNextHardBossSkill(3, 'laser-flank'), 'present');
+  assert.equal(getNextHardBossSkill(3, 'none', true), 'anger-cross');
+  assert.equal(getNextHardBossSkill(3, 'anger-cross', true), 'anger-center');
+  assert.equal(getNextHardBossSkill(3, 'anger-center', true), 'music-present');
+  assert.equal(getNextHardBossSkill(3, 'music-present', true), 'icicle-crystal');
+  assert.equal(getNextHardBossSkill(3, 'icicle-crystal', true), 'laser-flank');
+  assert.equal(getNextHardBossSkill(3, 'laser-flank', true), 'music-present');
+});
+
+test('ハードのレーザーは画面下端まで延び、予告中は当たらず細く消える', () => {
+  assert.equal(getHardLaserEndX(100, 100, 200, 400, 800), 100 + 100 * 700 / 300);
+  assert.equal(getHardLaserWidth(999), 0);
+  assert.equal(getHardLaserWidth(1_000), 20);
+  assert.equal(getHardLaserWidth(1_250), 10);
+  assert.equal(getHardLaserWidth(1_500), 0);
+});
+
+test('怒り攻撃では交点を支点にレーザーが右回転し、次は逆回転する', () => {
+  assert.equal(getHardRotatingLaserAngle(999, 1), 0);
+  assert.equal(getHardRotatingLaserAngle(1_600, 1), 20 * Math.PI / 180);
+  assert.equal(getHardRotatingLaserAngle(2_200, 1), 40 * Math.PI / 180);
+  assert.equal(getHardRotatingLaserAngle(2_200, -1), -40 * Math.PI / 180);
+  assert.deepEqual(getHardRotatedLaserSegment(0, 0, 10, 10, 5, 5, Math.PI / 2), {
+    fromX: 10, fromY: 0, toX: 0, toY: 10,
+  });
+  assert.equal(getHardLaserWidth(2_200, 1_000, 500, 40, 1_200), 40);
+  assert.equal(getHardLaserWidth(2_450, 1_000, 500, 40, 1_200), 20);
+  assert.equal(getHardLaserWidth(2_700, 1_000, 500, 40, 1_200), 0);
+  assert.equal(getHardLaserWidth(2_750, 1_000, 500, 80, 1_500), 40);
+  assert.equal(getHardLaserWidth(3_000, 1_000, 500, 80, 1_500), 0);
+});
+
+test('障壁破壊後は台詞の後に返球し、その後でレーザーを始める', () => {
+  assert.deepEqual(getHardBarrierBreakSchedule(1_000, 2_200, 650), {
+    ballReturnAt: 3_850,
+    laserStartAt: 4_500,
+  });
 });
 
 test('ミスで回転状態をリセットしても踊り攻撃中なら復元する', () => {
@@ -532,6 +608,16 @@ test('ボス撃破後の傾きは待機後に右方向へゆっくり完了す�
   assert.equal(getBossDefeatTiltRadians(2_800, 1_800, 1_000, maximum), maximum);
 });
 
+test('ハード撃破後の傾きは台詞後に滑らかに戻る', () => {
+  const maximum = Math.PI / 24;
+  assert.equal(getBossDefeatReturnTiltRadians(0, 800, maximum), maximum);
+  const quarter = getBossDefeatReturnTiltRadians(200, 800, maximum);
+  const half = getBossDefeatReturnTiltRadians(400, 800, maximum);
+  const threeQuarters = getBossDefeatReturnTiltRadians(600, 800, maximum);
+  assert.ok(maximum > quarter && quarter > half && half > threeQuarters && threeQuarters > 0);
+  assert.equal(getBossDefeatReturnTiltRadians(800, 800, maximum), 0);
+});
+
 test('未ログイン時の操作方法解放は30日で失効する', () => {
   const now = Date.UTC(2026, 11, 16);
   const temporary = createSnowBreakoutControlUnlockRecord(now);
@@ -625,6 +711,70 @@ test('道中は60秒で進行し特殊攻撃率が30%から80%へ上がる', () 
   assert.equal(getRoadRemainingSeconds(60_000), 0);
   assert.equal(getRoadSpecialAttackChance(0), 0.3);
   assert.equal(getRoadSpecialAttackChance(60_000), 0.8);
+  assert.equal(getRoadSpecialAttackChance(0, true, 'gingerbread'), 1);
+  assert.equal(getRoadSpecialAttackChance(59_999, true, 'gingerbread'), 1);
+  assert.equal(getRoadSpecialAttackChance(0, true, 'stocking'), 0.3);
+  assert.ok(getRoadSpecialAttackChance(59_999, true, 'stocking') < 0.8);
+});
+
+test('ストッキングの下向き3方向はハード道中だけに適用する', () => {
+  assert.deepEqual(getStockingIcicleVelocities(true, 0.5), getBossIcicleVolleyVelocities(0.5));
+  assert.deepEqual(getStockingIcicleVelocities(false, 0.5), getRoadTripleShotVelocities(Math.PI));
+  assert.ok(getStockingIcicleVelocities(true, 0.5).every((shot) => shot.y > 0));
+});
+
+test('画面上から落とすつららを出現前に削除しない', () => {
+  assert.equal(shouldKeepRoadProjectileInView(270, -50, 32, 540, 800), true);
+  assert.equal(shouldKeepRoadProjectileInView(270, -100, 32, 540, 800), false);
+});
+
+test('ハードの雪結晶は5回の出現で画面幅全体に散る', () => {
+  const positions = Array.from({ length: 5 }, (_, index) => getHardCrystalSpawnX(index, 0.5, 540));
+  assert.ok(Math.min(...positions) < 100);
+  assert.ok(Math.max(...positions) > 440);
+  assert.equal(new Set(positions.map((x) => Math.floor((x - 25) / 98))).size, 5);
+  assert.notEqual(getHardCrystalSpawnX(0, 0.1, 540), getHardCrystalSpawnX(0, 0.9, 540));
+});
+
+test('ハードの落下つららは個々に加速し、攻撃は12秒続く', () => {
+  assert.ok(getHardFallingIcicleSpeed(0) > 0);
+  assert.ok(getHardFallingIcicleSpeed(500) > getHardFallingIcicleSpeed(0));
+  assert.ok(getHardFallingIcicleSpeed(1_000) > getHardFallingIcicleSpeed(500));
+  assert.equal(getHardFallingIcicleSpeed(10_000), getHardFallingIcicleSpeed(20_000));
+  assert.equal(getBossFallingIcicleDuration(true), 12_000);
+  assert.equal(getBossFallingIcicleDuration(false), 5_000);
+  assert.equal(canFinishHardFallingIcicleAttack(11_999, 0), false);
+  assert.equal(canFinishHardFallingIcicleAttack(12_000, 1), false);
+  assert.equal(canFinishHardFallingIcicleAttack(12_000, 0), true);
+});
+
+test('ハードのプレゼントは角度を変えつつ必ず下向きに投げる', () => {
+  const shallow = getHardPresentLaunchVelocity(0.1, 0);
+  const steep = getHardPresentLaunchVelocity(0.9, 1);
+  assert.ok(shallow.x < 0 && shallow.y > 0);
+  assert.ok(steep.x > 0 && steep.y > 0);
+  assert.ok(Math.abs(shallow.y / shallow.x) > 0.5);
+  assert.notEqual(Math.abs(shallow.y / shallow.x), Math.abs(steep.y / steep.x));
+});
+
+test('第3段階の青い箱は約3分の1で出現し、共通の凍結は0.5秒', () => {
+  assert.equal(isHardBluePresent(0), true);
+  assert.equal(isHardBluePresent(1 / 3 - 0.001), true);
+  assert.equal(isHardBluePresent(1 / 3), false);
+  assert.equal(isHardBluePresent(0.9), false);
+  assert.equal(ROAD_FREEZE_DURATION, 500);
+  assert.equal(ROAD_SLOW_DURATION, 1_000);
+});
+
+test('ボス戦のプレゼントはボス画像内から出す', () => {
+  assert.ok(Math.abs(getBossPresentSpawnY({ y: -20, height: 320 }) - 162.4) < 0.001);
+});
+
+test('ハードのフェーズ2プレゼントは循環時も同じ台詞を使う', () => {
+  assert.equal(getHardBossSkillMessage(2, 'present'), 'プレゼント、いっぱいあげちゃう！');
+  assert.equal(getHardBossSkillMessage(3, 'present'), '青いプレゼントに注意してね♪');
+  assert.equal(getHardBossSkillMessage(3, 'music-present'), '青いプレゼントに注意してね♪');
+  assert.equal(getHardBossSkillMessage(3, 'anger-cross'), 'もー怒った！');
 });
 
 test('道中開始時は左右のチュートリアル敵を同じ位置で引き継ぐ', () => {

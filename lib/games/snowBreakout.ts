@@ -67,6 +67,7 @@ export const ROAD_ENEMY_LIFETIME = 8_000;
 export const ROAD_ENEMY_FADE_DURATION = 2_000;
 export const ROAD_SPECIAL_TELEGRAPH_DURATION = 260;
 export const ROAD_SLOW_DURATION = 1_000;
+export const ROAD_FREEZE_DURATION = 500;
 export const ROAD_SLOWED_PADDLE_SPEED = 180;
 export const SNOW_BREAKOUT_CONTROL_UNLOCK_DURATION = 30 * 24 * 60 * 60 * 1_000;
 export const ENEMY_HEART_DOWNWARD_REFLECT_CHANCE = 0.3;
@@ -150,6 +151,68 @@ export const BOSS_PHASE_THREE_BLOCK_LAYOUT = [
   ...createBossBlockRow('vsssv', 300),
   ...createBossBlockRow('gvvvg', 350),
 ] as const;
+export const HARD_BOSS_BLOCK_LAYOUTS = {
+  1: [...createBossBlockRow('vvvvv', 300), ...createBossBlockRow('ggggg', 350)],
+  2: [...createBossBlockRow('sssss', 300), ...createBossBlockRow('v v v', 350)],
+  3: [...createBossBlockRow('sssss', 300), ...createBossBlockRow('ss ss', 350)],
+} as const;
+
+export function getNextHardBossSkill(phase: 1 | 2 | 3, currentSkill: string, barrierBroken = false) {
+  if (phase === 1) {
+    if (currentSkill === 'icicle-volley') return 'music' as const;
+    if (currentSkill === 'music') return 'dance' as const;
+    return 'icicle-volley' as const;
+  }
+  if (phase === 2) {
+    if (currentSkill === 'present') return 'snow' as const;
+    if (currentSkill === 'snow') return 'falling-icicle' as const;
+    return 'present' as const;
+  }
+  if (barrierBroken) {
+    if (currentSkill === 'none') return 'anger-cross' as const;
+    if (currentSkill === 'anger-cross') return 'anger-center' as const;
+    if (currentSkill === 'anger-center') return 'music-present' as const;
+    if (currentSkill === 'music-present') return 'icicle-crystal' as const;
+    if (currentSkill === 'icicle-crystal') return 'laser-flank' as const;
+    return 'music-present' as const;
+  }
+  if (currentSkill === 'laser') return 'present' as const;
+  if (currentSkill === 'present') return 'icicle-crystal' as const;
+  if (currentSkill === 'icicle-crystal') return 'laser-flank' as const;
+  return 'present' as const;
+}
+
+export function getHardLaserEndX(fromX: number, fromY: number, targetX: number, targetY: number, bottomY: number) {
+  return fromX + (targetX - fromX) * (bottomY - fromY) / Math.max(1, targetY - fromY);
+}
+
+export function getHardLaserWidth(age: number, warning = 1_000, shot = 500, fullWidth = 20, hold = 0) {
+  if (age < warning || age >= warning + hold + shot) return 0;
+  if (age < warning + hold) return fullWidth;
+  return fullWidth * (1 - (age - warning - hold) / shot);
+}
+
+export function getHardRotatingLaserAngle(age: number, direction: number, warning = 1_000, rotationDuration = 1_200) {
+  if (age < warning) return 0;
+  return direction * Math.min(1, (age - warning) / rotationDuration) * (40 * Math.PI / 180);
+}
+
+export function getHardRotatedLaserSegment(
+  fromX: number, fromY: number, toX: number, toY: number,
+  pivotX: number, pivotY: number, radians: number,
+) {
+  const from = rotateVector(fromX - pivotX, fromY - pivotY, radians);
+  const to = rotateVector(toX - pivotX, toY - pivotY, radians);
+  return {
+    fromX: pivotX + from.x, fromY: pivotY + from.y,
+    toX: pivotX + to.x, toY: pivotY + to.y,
+  };
+}
+
+export function getHardBarrierBreakSchedule(startAt: number, messageDuration: number, actionDelay: number) {
+  const ballReturnAt = startAt + messageDuration + actionDelay;
+  return { ballReturnAt, laserStartAt: ballReturnAt + actionDelay };
+}
 
 export function getBossPhase(hitPoints: number) {
   if (hitPoints <= BOSS_PHASE_THREE_HP) return 3 as const;
@@ -499,6 +562,16 @@ export function getBossDefeatTiltRadians(
   return maximumRadians * progress;
 }
 
+export function getBossDefeatReturnTiltRadians(
+  elapsedMilliseconds: number,
+  returnDuration: number,
+  maximumRadians: number,
+) {
+  const progress = Math.max(0, Math.min(1, elapsedMilliseconds / Math.max(1, returnDuration)));
+  const easedProgress = progress * progress * (3 - 2 * progress);
+  return maximumRadians * (1 - easedProgress);
+}
+
 export function getPhasePaddleReturnPosition(
   startX: number,
   startY: number,
@@ -615,8 +688,63 @@ export function getRoadRemainingSeconds(elapsedMilliseconds: number) {
   return Math.max(0, Math.ceil((ROAD_DURATION - Math.max(0, elapsedMilliseconds)) / 1_000));
 }
 
-export function getRoadSpecialAttackChance(elapsedMilliseconds: number) {
+export function getRoadSpecialAttackChance(
+  elapsedMilliseconds: number,
+  hardMode = false,
+  kind: 'gingerbread' | 'stocking' = 'stocking',
+) {
+  if (hardMode && kind === 'gingerbread') return 1;
   return 0.3 + getRoadProgress(elapsedMilliseconds) * 0.5;
+}
+
+export function getHardCrystalSpawnX(spawnIndex: number, randomValue: number, width: number) {
+  const lanes = 5;
+  const margin = 25;
+  const lane = (Math.max(0, Math.floor(spawnIndex)) * 3) % lanes;
+  const unit = (lane + Math.max(0, Math.min(1, randomValue))) / lanes;
+  return margin + unit * (width - margin * 2);
+}
+
+export function getHardFallingIcicleSpeed(elapsedMilliseconds: number) {
+  return Math.min(1_500, 220 + Math.max(0, elapsedMilliseconds) / 1_000 * 400);
+}
+
+export function getHardPresentLaunchVelocity(
+  directionRandom: number,
+  angleRandom: number,
+  speed = TUTORIAL_PRESENT_SPEED,
+) {
+  const direction = directionRandom < 0.5 ? -1 : 1;
+  const angle = 0.6 + Math.max(0, Math.min(1, angleRandom)) * 0.65;
+  return { x: Math.cos(angle) * speed * direction, y: Math.sin(angle) * speed };
+}
+
+export function isHardBluePresent(randomValue: number) {
+  return randomValue < 1 / 3;
+}
+
+export function getBossPresentSpawnY(boss: Pick<Rect, 'y' | 'height'>) {
+  return boss.y + boss.height * 0.57;
+}
+
+export function getBossFallingIcicleDuration(hardMode: boolean) {
+  return hardMode ? 12_000 : 5_000;
+}
+
+export function canFinishHardFallingIcicleAttack(elapsedMilliseconds: number, remainingIcicles: number) {
+  return elapsedMilliseconds >= getBossFallingIcicleDuration(true) && remainingIcicles === 0;
+}
+
+export function getHardBossSkillMessage(phase: 1 | 2 | 3, skill: string) {
+  if (skill === 'music') return '一緒に歌おう！';
+  if (skill === 'dance') return phase === 1 ? '楽しいね！' : '楽しんでる〜？♪';
+  if (skill === 'snow') return '雪がきれいね☆';
+  if (skill === 'falling-icicle' && phase === 2) return 'つららに気を付けて♪';
+  if (skill === 'present' || skill === 'music-present') return phase === 2
+    ? 'プレゼント、いっぱいあげちゃう！'
+    : '青いプレゼントに注意してね♪';
+  if (skill === 'anger-cross') return 'もー怒った！';
+  return null;
 }
 
 export function shouldUseEnemySpecialAttack(isSpawnAttack: boolean, specialSelected: boolean) {
@@ -675,6 +803,18 @@ export function getRoadTripleShotVelocities(
   }));
 }
 
+export function shouldKeepRoadProjectileInView(
+  x: number,
+  y: number,
+  radius: number,
+  width: number,
+  height: number,
+) {
+  const spawnMargin = 60;
+  return y + radius >= -spawnMargin && y - radius <= height
+    && x + radius >= 0 && x - radius <= width;
+}
+
 export function getBossIcicleVolleyVelocities(
   randomValue: number,
   speed = 190,
@@ -689,6 +829,12 @@ export function getBossIcicleVolleyVelocities(
       y: Math.sin(angle) * speed,
     };
   });
+}
+
+export function getStockingIcicleVelocities(hardRoad: boolean, randomValue: number) {
+  return hardRoad
+    ? getBossIcicleVolleyVelocities(randomValue)
+    : getRoadTripleShotVelocities(randomValue * Math.PI * 2);
 }
 
 export function getRandomDownwardVelocity(randomValue: number, speed: number) {

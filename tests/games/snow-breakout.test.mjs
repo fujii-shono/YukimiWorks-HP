@@ -44,8 +44,6 @@ import {
   getNextHardBossSkill,
   getHardLaserEndX,
   getHardLaserWidth,
-  getHardRotatingLaserAngle,
-  getHardRotatedLaserSegment,
   getHardBarrierBreakSchedule,
   getNextBossBarrierSkill,
   getNextBossPostBarrierSkill,
@@ -82,6 +80,8 @@ import {
   getRoadRemainingSeconds,
   getRoadSpecialAttackChance,
   getHardCrystalSpawnX,
+  HARD_CRYSTAL_SPAWN_INTERVAL,
+  HARD_CRYSTAL_DRIFT_AMPLITUDE,
   getHardFallingIcicleSpeed,
   getBossFallingIcicleDuration,
   getHardBossSkillMessage,
@@ -238,14 +238,14 @@ test('ハードのブロック配置と攻撃順は各段階で指定どおり�
   assert.equal(getNextHardBossSkill(2, 'snow'), 'falling-icicle');
   assert.equal(getNextHardBossSkill(2, 'falling-icicle'), 'present');
   assert.equal(getNextHardBossSkill(3, 'laser'), 'present');
-  assert.equal(getNextHardBossSkill(3, 'present'), 'icicle-crystal');
-  assert.equal(getNextHardBossSkill(3, 'icicle-crystal'), 'laser-flank');
+  assert.equal(getNextHardBossSkill(3, 'present'), 'icicle-snow');
+  assert.equal(getNextHardBossSkill(3, 'icicle-snow'), 'laser-flank');
   assert.equal(getNextHardBossSkill(3, 'laser-flank'), 'present');
   assert.equal(getNextHardBossSkill(3, 'none', true), 'anger-cross');
   assert.equal(getNextHardBossSkill(3, 'anger-cross', true), 'anger-center');
   assert.equal(getNextHardBossSkill(3, 'anger-center', true), 'music-present');
-  assert.equal(getNextHardBossSkill(3, 'music-present', true), 'icicle-crystal');
-  assert.equal(getNextHardBossSkill(3, 'icicle-crystal', true), 'laser-flank');
+  assert.equal(getNextHardBossSkill(3, 'music-present', true), 'icicle-snow');
+  assert.equal(getNextHardBossSkill(3, 'icicle-snow', true), 'laser-flank');
   assert.equal(getNextHardBossSkill(3, 'laser-flank', true), 'music-present');
 });
 
@@ -257,14 +257,7 @@ test('ハードのレーザーは画面下端まで延び、予告中は当た�
   assert.equal(getHardLaserWidth(1_500), 0);
 });
 
-test('怒り攻撃では交点を支点にレーザーが右回転し、次は逆回転する', () => {
-  assert.equal(getHardRotatingLaserAngle(999, 1), 0);
-  assert.equal(getHardRotatingLaserAngle(1_600, 1), 20 * Math.PI / 180);
-  assert.equal(getHardRotatingLaserAngle(2_200, 1), 40 * Math.PI / 180);
-  assert.equal(getHardRotatingLaserAngle(2_200, -1), -40 * Math.PI / 180);
-  assert.deepEqual(getHardRotatedLaserSegment(0, 0, 10, 10, 5, 5, Math.PI / 2), {
-    fromX: 10, fromY: 0, toX: 0, toY: 10,
-  });
+test('怒り攻撃の交差レーザーは従来の表示時間を保つ', () => {
   assert.equal(getHardLaserWidth(2_200, 1_000, 500, 40, 1_200), 40);
   assert.equal(getHardLaserWidth(2_450, 1_000, 500, 40, 1_200), 20);
   assert.equal(getHardLaserWidth(2_700, 1_000, 500, 40, 1_200), 0);
@@ -729,6 +722,8 @@ test('画面上から落とすつららを出現前に削除しない', () => {
 });
 
 test('ハードの雪結晶は5回の出現で画面幅全体に散る', () => {
+  assert.equal(HARD_CRYSTAL_SPAWN_INTERVAL, 1_500);
+  assert.equal(HARD_CRYSTAL_DRIFT_AMPLITUDE, 24);
   const positions = Array.from({ length: 5 }, (_, index) => getHardCrystalSpawnX(index, 0.5, 540));
   assert.ok(Math.min(...positions) < 100);
   assert.ok(Math.max(...positions) > 440);

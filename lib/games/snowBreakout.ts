@@ -172,13 +172,13 @@ export function getNextHardBossSkill(phase: 1 | 2 | 3, currentSkill: string, bar
     if (currentSkill === 'none') return 'anger-cross' as const;
     if (currentSkill === 'anger-cross') return 'anger-center' as const;
     if (currentSkill === 'anger-center') return 'music-present' as const;
-    if (currentSkill === 'music-present') return 'icicle-crystal' as const;
-    if (currentSkill === 'icicle-crystal') return 'laser-flank' as const;
+    if (currentSkill === 'music-present') return 'icicle-snow' as const;
+    if (currentSkill === 'icicle-snow') return 'laser-flank' as const;
     return 'music-present' as const;
   }
   if (currentSkill === 'laser') return 'present' as const;
-  if (currentSkill === 'present') return 'icicle-crystal' as const;
-  if (currentSkill === 'icicle-crystal') return 'laser-flank' as const;
+  if (currentSkill === 'present') return 'icicle-snow' as const;
+  if (currentSkill === 'icicle-snow') return 'laser-flank' as const;
   return 'present' as const;
 }
 
@@ -190,23 +190,6 @@ export function getHardLaserWidth(age: number, warning = 1_000, shot = 500, full
   if (age < warning || age >= warning + hold + shot) return 0;
   if (age < warning + hold) return fullWidth;
   return fullWidth * (1 - (age - warning - hold) / shot);
-}
-
-export function getHardRotatingLaserAngle(age: number, direction: number, warning = 1_000, rotationDuration = 1_200) {
-  if (age < warning) return 0;
-  return direction * Math.min(1, (age - warning) / rotationDuration) * (40 * Math.PI / 180);
-}
-
-export function getHardRotatedLaserSegment(
-  fromX: number, fromY: number, toX: number, toY: number,
-  pivotX: number, pivotY: number, radians: number,
-) {
-  const from = rotateVector(fromX - pivotX, fromY - pivotY, radians);
-  const to = rotateVector(toX - pivotX, toY - pivotY, radians);
-  return {
-    fromX: pivotX + from.x, fromY: pivotY + from.y,
-    toX: pivotX + to.x, toY: pivotY + to.y,
-  };
 }
 
 export function getHardBarrierBreakSchedule(startAt: number, messageDuration: number, actionDelay: number) {
@@ -696,6 +679,9 @@ export function getRoadSpecialAttackChance(
   if (hardMode && kind === 'gingerbread') return 1;
   return 0.3 + getRoadProgress(elapsedMilliseconds) * 0.5;
 }
+
+export const HARD_CRYSTAL_SPAWN_INTERVAL = 1_500;
+export const HARD_CRYSTAL_DRIFT_AMPLITUDE = 24;
 
 export function getHardCrystalSpawnX(spawnIndex: number, randomValue: number, width: number) {
   const lanes = 5;

@@ -49,8 +49,6 @@ import {
   getNextHardBossSkill,
   getHardLaserEndX,
   getHardLaserWidth,
-  getHardRotatingLaserAngle,
-  getHardRotatedLaserSegment,
   getHardBarrierBreakSchedule,
   getNextBossBarrierSkill,
   getNextBossPostBarrierSkill,
@@ -81,6 +79,8 @@ import {
   getRoadRemainingSeconds,
   getRoadSpecialAttackChance,
   getHardCrystalSpawnX,
+  HARD_CRYSTAL_SPAWN_INTERVAL,
+  HARD_CRYSTAL_DRIFT_AMPLITUDE,
   getHardFallingIcicleSpeed,
   getHardPresentLaunchVelocity,
   isHardBluePresent,
@@ -198,7 +198,7 @@ const HARD_LASER_WARNING_DURATION = 1_000;
 const HARD_LASER_SHOT_DURATION = 500;
 const HARD_LASER_WAVE_INTERVAL = 2_400;
 const HARD_ANGER_LASER_WAVE_INTERVAL = 2_800;
-const HARD_ROTATING_LASER_DURATION = 1_200;
+const HARD_ANGER_CROSS_HOLD_DURATION = 1_200;
 const HARD_CENTER_LASER_VISIBLE_DURATION = 2_000;
 const BOSS_HEAVY_PRESENT_LAUNCH_GAP = 1_000;
 const BOSS_DESPERATION_BLOCK_WIDTH = 84;
@@ -216,7 +216,7 @@ const BOSS_DEFEAT_RETURN_DURATION = 800;
 const RETRY_BUTTON_RECT = { x: 150, y: 650, width: 240, height: 58 };
 const RANKING_BUTTON_RECT = { x: 120, y: 535, width: 300, height: 58 };
 const SKIP_RANKING_BUTTON_RECT = { x: 150, y: 610, width: 240, height: 48 };
-const PAUSE_BUTTON_RECT = { x: 493, y: 8, width: 36, height: 22 };
+const PAUSE_BUTTON_RECT = { x: 484, y: 5, width: 48, height: 30 };
 const SCORE_POPUP_DURATION = 900;
 const BOSS_SCORE_POPUP_DURATION = 1_800;
 const CONTROL_UNLOCK_STORAGE_KEY = 'yukimi:snow-breakout:control-unlock:v1';
@@ -389,9 +389,6 @@ type BossLaser = {
   hit: boolean;
   widthScale?: number;
   holdDuration?: number;
-  rotationDirection?: number;
-  pivotX?: number;
-  pivotY?: number;
 };
 
 type BossSnowCrystal = {
@@ -553,7 +550,7 @@ type GameState = {
   bossBarrierSpawnedAt: number;
   bossNextEnemyAt: number;
   bossNextIcicleAt: number;
-  bossSkill: 'none' | 'wait' | 'present' | 'snow' | 'music' | 'dance' | 'heavy-present' | 'icicle-volley' | 'falling-icicle' | 'barrier-break' | 'laser' | 'laser-flank' | 'anger-cross' | 'anger-center' | 'music-present' | 'icicle-crystal';
+  bossSkill: 'none' | 'wait' | 'present' | 'snow' | 'music' | 'dance' | 'heavy-present' | 'icicle-volley' | 'falling-icicle' | 'barrier-break' | 'laser' | 'laser-flank' | 'anger-cross' | 'anger-center' | 'music-present' | 'icicle-snow';
   bossSkillStartedAt: number;
   bossSkillActiveAt: number;
   bossNotes: BossNote[];
@@ -2384,21 +2381,17 @@ function launchHardLasers(state: GameState, frameTime: number, width: number, he
     add(width / 2, FIELD_TOP, width / 2, targetY, 2, HARD_CENTER_LASER_VISIBLE_DURATION - HARD_LASER_SHOT_DURATION);
   } else if (state.bossSkill === 'anger-cross') {
     const span = Math.hypot(width, height) * 2;
-    const rotationDirection = step === 0 ? 1 : -1;
-    const addRotating = (fromX: number, fromY: number, toX: number, toY: number) => {
+    const addCrossing = (fromX: number, fromY: number, toX: number, toY: number) => {
       state.bossLasers.push({
         fromX, fromY, toX, toY,
         startedAt: frameTime,
         hit: false,
         widthScale: 2,
-        holdDuration: HARD_ROTATING_LASER_DURATION,
-        rotationDirection,
-        pivotX: targetX,
-        pivotY: targetY,
+        holdDuration: HARD_ANGER_CROSS_HOLD_DURATION,
       });
     };
-    addRotating(targetX - span, targetY - span, targetX + span, targetY + span);
-    addRotating(targetX + span, targetY - span, targetX - span, targetY + span);
+    addCrossing(targetX - span, targetY - span, targetX + span, targetY + span);
+    addCrossing(targetX + span, targetY - span, targetX - span, targetY + span);
   } else if (state.bossSkill === 'laser' && step === 3) {
     diagonalCross(width / 2, height / 2);
   } else if (state.bossSkill === 'laser' && step === 4) {
@@ -2414,17 +2407,6 @@ function launchHardLasers(state: GameState, frameTime: number, width: number, he
   }
 }
 
-function getBossLaserSegment(laser: BossLaser, frameTime: number) {
-  if (laser.rotationDirection === undefined || laser.pivotX === undefined || laser.pivotY === undefined) return laser;
-  const angle = getHardRotatingLaserAngle(
-    frameTime - laser.startedAt, laser.rotationDirection, HARD_LASER_WARNING_DURATION, HARD_ROTATING_LASER_DURATION,
-  );
-  return getHardRotatedLaserSegment(
-    laser.fromX, laser.fromY, laser.toX, laser.toY,
-    laser.pivotX, laser.pivotY, angle,
-  );
-}
-
 function updateHardLasers(state: GameState, frameTime: number) {
   for (const laser of state.bossLasers) {
     const age = frameTime - laser.startedAt;
@@ -2433,14 +2415,13 @@ function updateHardLasers(state: GameState, frameTime: number) {
       PADDLE_HEIGHT * (laser.widthScale ?? 1), laser.holdDuration ?? 0,
     );
     if (beamWidth <= 0 || laser.hit) continue;
-    const segment = getBossLaserSegment(laser, frameTime);
-    const dx = segment.toX - segment.fromX;
-    const dy = segment.toY - segment.fromY;
-    const t = Math.max(0, Math.min(1, ((state.paddleX + PADDLE_WIDTH / 2 - segment.fromX) * dx
-      + (state.paddleY + PADDLE_HEIGHT / 2 - segment.fromY) * dy) / (dx * dx + dy * dy)));
+    const dx = laser.toX - laser.fromX;
+    const dy = laser.toY - laser.fromY;
+    const t = Math.max(0, Math.min(1, ((state.paddleX + PADDLE_WIDTH / 2 - laser.fromX) * dx
+      + (state.paddleY + PADDLE_HEIGHT / 2 - laser.fromY) * dy) / (dx * dx + dy * dy)));
     const distance = Math.hypot(
-      state.paddleX + PADDLE_WIDTH / 2 - (segment.fromX + dx * t),
-      state.paddleY + PADDLE_HEIGHT / 2 - (segment.fromY + dy * t),
+      state.paddleX + PADDLE_WIDTH / 2 - (laser.fromX + dx * t),
+      state.paddleY + PADDLE_HEIGHT / 2 - (laser.fromY + dy * t),
     );
     if (distance < PADDLE_WIDTH / 2 + beamWidth / 2) {
       state.paddleSlowedUntil = Math.max(state.paddleSlowedUntil, frameTime + ROAD_SLOW_DURATION);
@@ -2454,13 +2435,13 @@ function updateHardLasers(state: GameState, frameTime: number) {
 function getHardCrystalPosition(crystal: BossSnowCrystal, frameTime: number) {
   const age = Math.max(0, frameTime - crystal.spawnedAt) / 1_000;
   return {
-    x: crystal.x + Math.sin(age * 2.1 + crystal.phase) * 38,
+    x: crystal.x + Math.sin(age * 2.1 + crystal.phase) * HARD_CRYSTAL_DRIFT_AMPLITUDE,
     y: -30 + age * 125,
   };
 }
 
 function updateHardSnowCrystals(state: GameState, frameTime: number, viewport: GameCanvasViewport) {
-  if ((state.bossSkill === 'snow' || state.bossSkill === 'icicle-crystal')
+  if (state.bossSkill === 'snow'
     && frameTime >= state.bossSkillActiveAt
     && frameTime - state.bossSkillActiveAt < BOSS_SKILL_DURATION
     && frameTime >= state.bossNextCrystalAt) {
@@ -2471,7 +2452,7 @@ function updateHardSnowCrystals(state: GameState, frameTime: number, viewport: G
       hit: false,
     });
     state.bossCrystalSpawnCount += 1;
-    state.bossNextCrystalAt = frameTime + 1_000;
+    state.bossNextCrystalAt = frameTime + HARD_CRYSTAL_SPAWN_INTERVAL;
   }
   for (const crystal of state.bossSnowCrystals) {
     const position = getHardCrystalPosition(crystal, frameTime);
@@ -2521,7 +2502,7 @@ function startBossPhaseOpening(state: GameState, phase: 2 | 3, frameTime: number
 }
 
 function getBossSkillDuration(skill: GameState['bossSkill'], hardMode = false) {
-  if (skill === 'anger-cross') return HARD_ANGER_LASER_WAVE_INTERVAL + HARD_LASER_WARNING_DURATION + HARD_ROTATING_LASER_DURATION + HARD_LASER_SHOT_DURATION + 100;
+  if (skill === 'anger-cross') return HARD_ANGER_LASER_WAVE_INTERVAL + HARD_LASER_WARNING_DURATION + HARD_ANGER_CROSS_HOLD_DURATION + HARD_LASER_SHOT_DURATION + 100;
   if (skill === 'anger-center') return HARD_LASER_WARNING_DURATION + HARD_CENTER_LASER_VISIBLE_DURATION + 300;
   if (skill === 'laser' || skill === 'laser-flank') return BOSS_SKILL_DURATION;
   if (skill === 'barrier-break') return 0;
@@ -2536,7 +2517,7 @@ function isHardPresentSkill(skill: GameState['bossSkill']) {
 }
 
 function isHardFallingSkill(skill: GameState['bossSkill']) {
-  return skill === 'falling-icicle' || skill === 'icicle-crystal';
+  return skill === 'falling-icicle' || skill === 'icicle-snow';
 }
 
 function resetBossPhaseAttacks(state: GameState, frameTime: number) {
@@ -4580,7 +4561,6 @@ function drawHardBossAttacks(
       PADDLE_HEIGHT * (laser.widthScale ?? 1), laser.holdDuration ?? 0,
     );
     const firing = beamWidth > 0;
-    const segment = getBossLaserSegment(laser, frameTime);
     context.save();
     context.strokeStyle = firing ? '#7eeaff' : '#64d8ed';
     context.lineWidth = firing ? beamWidth : 2;
@@ -4590,8 +4570,8 @@ function drawHardBossAttacks(
       context.shadowBlur = 16;
     }
     context.beginPath();
-    context.moveTo(segment.fromX, segment.fromY);
-    context.lineTo(segment.toX, segment.toY);
+    context.moveTo(laser.fromX, laser.fromY);
+    context.lineTo(laser.toX, laser.toY);
     context.stroke();
     if (firing) {
       context.strokeStyle = '#e8ffff';
@@ -4676,7 +4656,11 @@ function drawBossEffects(
       '#78dff4',
     );
   }
-  if (state.bossSkill === 'snow' && frameTime >= state.bossSkillStartedAt) {
+  if (
+    (state.bossSkill === 'snow' || state.bossSkill === 'icicle-snow')
+    && frameTime >= state.bossSkillStartedAt
+    && (state.bossSkill !== 'icicle-snow' || frameTime - state.bossSkillStartedAt < BOSS_SKILL_DURATION)
+  ) {
     const elapsed = frameTime - state.bossSkillStartedAt;
     const columns = 18;
     const rows = 22;
@@ -4940,27 +4924,11 @@ function drawHud(
   context.textAlign = 'right';
   context.fillText(`SCORE ${state.score}`, PAUSE_BUTTON_RECT.x - 9, 19);
 
-  context.fillStyle = '#2d2b58';
-  context.beginPath();
-  context.roundRect(
-    PAUSE_BUTTON_RECT.x,
-    PAUSE_BUTTON_RECT.y,
-    PAUSE_BUTTON_RECT.width,
-    PAUSE_BUTTON_RECT.height,
-    6,
-  );
-  context.fill();
-  context.strokeStyle = '#d6a83f';
-  context.lineWidth = 1.5;
-  context.stroke();
   context.fillStyle = '#ffffff';
-  context.font = `14px ${viewport.fontFamily}`;
-  context.textAlign = 'center';
-  context.fillText(
-    'Ⅱ',
-    PAUSE_BUTTON_RECT.x + PAUSE_BUTTON_RECT.width / 2,
-    PAUSE_BUTTON_RECT.y + PAUSE_BUTTON_RECT.height / 2,
-  );
+  const pauseCenterX = PAUSE_BUTTON_RECT.x + PAUSE_BUTTON_RECT.width / 2;
+  const pauseBarTop = PAUSE_BUTTON_RECT.y + (PAUSE_BUTTON_RECT.height - 24) / 2;
+  context.fillRect(pauseCenterX - 10, pauseBarTop, 7, 24);
+  context.fillRect(pauseCenterX + 3, pauseBarTop, 7, 24);
 
   if (state.phase.startsWith('boss-')) {
     const displayedHp = state.phase === 'boss-intro' ? state.bossDisplayedHp : state.bossHp;
@@ -5223,7 +5191,7 @@ function drawPauseOverlay(
   context.font = `56px ${viewport.fontFamily}`;
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  context.fillText('POSE', viewport.width / 2, viewport.height / 2);
+  context.fillText('PAUSE', viewport.width / 2, viewport.height / 2);
   context.restore();
 }
 

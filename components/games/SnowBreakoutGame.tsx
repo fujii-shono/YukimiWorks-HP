@@ -4079,6 +4079,21 @@ function updateGame(state: GameState, viewport: GameCanvasViewport, frameTime: n
       true,
     );
   }
+  if (
+    canControlPaddleWithPointer(state.phase) &&
+    !phasePaddleReturning &&
+    state.controlMethod === 'point' &&
+    state.mouseTargetX !== null &&
+    state.mouseTargetY !== null
+  ) {
+    movePaddleToPointTarget(
+      state,
+      { x: state.mouseTargetX, y: state.mouseTargetY },
+      viewport.width,
+      viewport.height,
+      frameTime,
+    );
+  }
   if (state.controlMethod === 'relative' &&
     canControlPaddleWithPointer(state.phase) && !phasePaddleReturning &&
     frameTime >= state.paddleFrozenUntil &&
@@ -5486,15 +5501,31 @@ function followPointer(
   state.followBlocked = false;
 }
 
-function warpPaddleToPointer(
+function movePaddleToPointTarget(
   state: GameState,
   point: { x: number; y: number },
   logicalWidth: number,
   logicalHeight: number,
   frameTime: number,
 ) {
+  if (frameTime < state.paddleSlowedUntil) {
+    followPointer(state, point, logicalWidth, logicalHeight, frameTime, true);
+    return;
+  }
   state.paddleSweeps = [];
   followPointer(state, point, logicalWidth, logicalHeight, frameTime, false, false);
+}
+
+function setPointPaddleTarget(
+  state: GameState,
+  point: { x: number; y: number },
+  logicalWidth: number,
+  logicalHeight: number,
+  frameTime: number,
+) {
+  state.mouseTargetX = point.x;
+  state.mouseTargetY = point.y;
+  movePaddleToPointTarget(state, point, logicalWidth, logicalHeight, frameTime);
 }
 
 function followTouchDelta(
@@ -6142,7 +6173,7 @@ export function SnowBreakoutGame({
       state.lastTouchX = point.x;
       state.lastTouchY = point.y;
     } else if (state.controlMethod === 'point') {
-      warpPaddleToPointer(state, point, logicalWidth, logicalHeight, frameTime);
+      setPointPaddleTarget(state, point, logicalWidth, logicalHeight, frameTime);
     }
     event.currentTarget.setPointerCapture(event.pointerId);
     event.preventDefault();
@@ -6165,7 +6196,7 @@ export function SnowBreakoutGame({
       state.mouseTargetY = point.y;
     } else if (state.controlMethod === 'point') {
       if (state.activePointerId !== event.pointerId) return;
-      warpPaddleToPointer(
+      setPointPaddleTarget(
         state,
         point,
         logicalWidth,

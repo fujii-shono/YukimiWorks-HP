@@ -82,8 +82,8 @@ test('クリア後は端末別の操作方法を選択できる', () => {
   assert.match(snowBreakoutSource, /タッチパネルで操作する人向き/);
   assert.match(
     snowBreakoutSource,
-    /function warpPaddleToPointer[\s\S]*?followPointer\(state, point, logicalWidth, logicalHeight, frameTime, false, false\)/,
-    'タッチ操作は減速や移動軌跡を適用せず押下位置へ瞬間移動する',
+    /function movePaddleToPointTarget[\s\S]*?followPointer\(state, point, logicalWidth, logicalHeight, frameTime, false, false\)/,
+    'タッチ操作は鈍足解除後に移動軌跡を適用せず押下位置へ瞬間移動する',
   );
   assert.doesNotMatch(
     snowBreakoutSource,
@@ -111,6 +111,12 @@ test('クリア後は端末別の操作方法を選択できる', () => {
   assert.match(snowBreakoutSource, /unlockSnowBreakoutControls/);
   assert.match(firebaseAuthProviderSource, /snowBreakoutControlsUnlockedAt: serverTimestamp\(\)/);
   assert.match(firestoreRulesSource, /snowBreakoutControlsUnlockedAt/);
+});
+
+test('タッチ操作の鈍足中は保持した目標へ低速移動し、解除後はワープする', () => {
+  assert.match(snowBreakoutSource, /state\.controlMethod === 'point' &&[\s\S]*?movePaddleToPointTarget\(/);
+  assert.match(snowBreakoutSource, /function setPointPaddleTarget[\s\S]*?state\.mouseTargetX = point\.x;[\s\S]*?state\.mouseTargetY = point\.y;/);
+  assert.match(snowBreakoutSource, /function movePaddleToPointTarget[\s\S]*?frameTime < state\.paddleSlowedUntil[\s\S]*?followPointer\(state, point, logicalWidth, logicalHeight, frameTime, true\);[\s\S]*?followPointer\(state, point, logicalWidth, logicalHeight, frameTime, false, false\);/);
 });
 
 test('開始前と終了後はバーを追従させず、Canvas内ボタン上ではクリック可能なカーソルにする', () => {

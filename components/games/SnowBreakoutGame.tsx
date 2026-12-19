@@ -5291,7 +5291,15 @@ export function SnowBreakoutGame({
 
   const preparePaidRetry = useCallback(() => {
     const state = stateRef.current;
-    if (state.phase !== 'lost' || pendingRetry) return;
+    if (state.phase !== 'lost') return;
+    if (pendingRetry) {
+      if (retryModalModeRef.current) {
+        openAccountModal(retryModalModeRef.current);
+      } else {
+        setPendingRetry({ ...pendingRetry });
+      }
+      return;
+    }
     const retry: PendingRetryState = {
       version: 1,
       retryId: window.crypto.randomUUID(),

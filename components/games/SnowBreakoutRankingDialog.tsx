@@ -250,7 +250,7 @@ export function SnowBreakoutRankingDialog({
         </section>
 
         <button type="button" className="game-ranking-close pixel-button" onClick={onClose}>
-          {!result ? '閉じる' : submitted ? '閉じて最初から' : '登録しない'}
+          {!result ? '閉じる' : submitted ? 'ゲーム紹介へ戻る' : '登録しない'}
         </button>
       </section>
     </div>

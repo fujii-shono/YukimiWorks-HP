@@ -72,7 +72,30 @@ test('開始画面にバーの操作と強化・返球方向の説明を表示�
   assert.match(snowBreakoutSource, /ボールを返す瞬間にバーを動かすと返球方向を制御できるよ/);
 });
 
-test('クリア後は端末別の操作方法を選択できる', () => {
+test('通常ボス撃破後は傾きと表情を戻してから最後の台詞を表示する', () => {
+  assert.match(
+    snowBreakoutSource,
+    /if \(state\.bossDefeatMessageStep === 2\) \{\s*state\.bossDefeatMessageStep = 3;\s*state\.bossMessage = null;\s*state\.bossMessageUntil = frameTime \+ BOSS_DEFEAT_RETURN_DURATION;[\s\S]*?if \(state\.bossDefeatMessageStep === 3\) \{\s*state\.bossDefeatMessageStep = 4;\s*state\.bossMessage = '来年また遊びましょ！'/,
+  );
+  assert.match(snowBreakoutSource, /state\.phase === 'boss-defeated' && state\.bossDefeatMessageStep <= 3/);
+  assert.match(snowBreakoutSource, /state\.phase === 'boss-defeated' && state\.bossDefeatMessageStep >= 4\s*\? 0/);
+});
+
+test('ハード上方つららは低速中も画像上端を画面外に保ち、最後の太いレーザーは交差レーザーと同じ長さで消す', () => {
+  assert.match(snowBreakoutSource, /HARD_FALLING_ICICLE_SPAWN_Y = FIELD_TOP - ICICLE_RENDER_HEIGHT \/ 2/);
+  assert.match(snowBreakoutSource, /state\.hardMode \? HARD_FALLING_ICICLE_SPAWN_Y : -50/);
+  assert.match(snowBreakoutSource, /state\.bossSkill === 'anger-center'\) \{\s*add\(width \/ 2, FIELD_TOP, width \/ 2, targetY, 2\)/);
+  assert.doesNotMatch(snowBreakoutSource, /HARD_CENTER_LASER_VISIBLE_DURATION/);
+});
+
+test('クリア後の登録完了・登録しないはゲーム紹介画面へ戻る', () => {
+  assert.match(snowBreakoutSource, /router\.replace\('\/games\/snow-breakout'\)/);
+  assert.match(snowBreakoutSource, /pointIsInsideRect\(point, SKIP_RANKING_BUTTON_RECT\)[\s\S]*?returnToGameDetail\(\)/);
+  assert.match(snowBreakoutSource, /onClose=\{pendingRankingResult \? returnToGameDetail/);
+  assert.match(rankingDialogSource, /submitted \? 'ゲーム紹介へ戻る' : '登録しない'/);
+});
+
+test('開始時とポーズ中に端末別の操作方法を選択できる', () => {
   assert.match(snowBreakoutSource, /操作法を選んでください/);
   assert.match(snowBreakoutSource, /スワイプ操作/);
   assert.match(snowBreakoutSource, /指で操作する人向き/);
@@ -90,12 +113,10 @@ test('クリア後は端末別の操作方法を選択できる', () => {
     /getFastPaddlePosition/,
     'カーソル操作へ直線移動による遅延を加えない',
   );
-  assert.match(snowBreakoutSource, /操作方法が解放されました/);
-  assert.match(
-    snowBreakoutSource,
-    /state\.phase === 'won' && !unlockStoredForRunRef\.current/,
-    'デバッグ用のボスフェーズから開始した場合もクリア時に操作方法を解放する',
-  );
+  assert.doesNotMatch(snowBreakoutSource, /操作方法が解放されました/);
+  assert.match(snowBreakoutSource, /state\.phase = 'control-select';/);
+  assert.match(snowBreakoutSource, /state\.pendingControlMethod = getSnowBreakoutControlMethod/);
+  assert.match(snowBreakoutSource, /state\.controlMethod = state\.pendingControlMethod \?\? state\.controlMethod/);
   assert.match(
     snowBreakoutSource,
     /function startSelectedGameMode[\s\S]*?state\.debugRun[\s\S]*?startBossIntro[\s\S]*?startGame/,
@@ -106,10 +127,8 @@ test('クリア後は端末別の操作方法を選択できる', () => {
     /state\.debugRun = true;\s*startBossIntro/,
     'ボスフェーズからの挑戦でも開始画面と操作方法選択を飛ばさない',
   );
-  assert.match(snowBreakoutSource, /window\.localStorage\.setItem\(CONTROL_UNLOCK_STORAGE_KEY/);
-  assert.match(snowBreakoutSource, /profile\?\.snowBreakoutControlsUnlockedAt/);
-  assert.match(snowBreakoutSource, /unlockSnowBreakoutControls/);
-  assert.match(firebaseAuthProviderSource, /snowBreakoutControlsUnlockedAt: serverTimestamp\(\)/);
+  assert.doesNotMatch(snowBreakoutSource, /CONTROL_UNLOCK_STORAGE_KEY/);
+  assert.doesNotMatch(firebaseAuthProviderSource, /snowBreakoutControlsUnlockedAt: serverTimestamp\(\)/);
   assert.match(firestoreRulesSource, /snowBreakoutControlsUnlockedAt/);
 });
 

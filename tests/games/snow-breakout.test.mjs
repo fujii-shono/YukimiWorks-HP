@@ -40,9 +40,13 @@ import {
   getClearScreenFadeAlpha,
   getCountdownFadeAlpha,
   getBossNotePosition,
+  getBossNoteSpawnInterval,
+  BOSS_NOTE_SPEED_MULTIPLIER,
+  createSnowBreakoutRetryId,
   getNextBossSkill,
   getNextHardBossSkill,
   getHardLaserEndX,
+  getHardLaserFlankXs,
   getHardLaserWidth,
   getHardBarrierBreakSchedule,
   getNextBossBarrierSkill,
@@ -71,6 +75,9 @@ import {
   getTutorialTwoBossReaction,
   getTutorialOneDialogue,
   getTutorialTwoShotVelocities,
+  getBossMagicVolleyVelocities,
+  getBossRangedShotKind,
+  canBossFireRangedAttack,
   getTutorialCompleteSnowSpeedMultiplier,
   getTutorialPresentLaunchVelocity,
   getAcceleratedRoadEnemySpawnAt,
@@ -83,6 +90,9 @@ import {
   HARD_CRYSTAL_SPAWN_INTERVAL,
   HARD_CRYSTAL_DRIFT_AMPLITUDE,
   getHardFallingIcicleSpeed,
+  getHardFallingIcicleAttackSpeed,
+  HARD_FALLING_ICICLE_SLOW_DURATION,
+  HARD_FALLING_ICICLE_SLOW_SPEED,
   getBossFallingIcicleDuration,
   getHardBossSkillMessage,
   getRoadTripleShotVelocities,
@@ -104,8 +114,9 @@ import {
   getBossDefeatReturnTiltRadians,
   getBossPhaseThreeOpeningStep,
   getFloatingBallTakePosition,
-  createSnowBreakoutControlUnlockRecord,
-  parseSnowBreakoutControlUnlockRecord,
+  getAimedSnowflakeVelocity,
+  getNextBossRangedShot,
+  getSnowBreakoutControlMethod,
   getSnowBreakoutDamage,
   getSnowBreakoutEnemyDefeatScore,
   getHorizontalCapsuleCollision,
@@ -249,6 +260,28 @@ test('ハードのブロック配置と攻撃順は各段階で指定どおり�
   assert.equal(getNextHardBossSkill(3, 'laser-flank', true), 'music-present');
 });
 
+test('ボスの白い魔法弾はバー方向を中心に3発広がる', () => {
+  const velocities = getBossMagicVolleyVelocities(0, 300);
+  assert.equal(velocities.length, 3);
+  assert.ok(velocities[0].x > 0);
+  assert.ok(Math.abs(velocities[1].x) < 1e-10);
+  assert.ok(velocities[2].x < 0);
+  assert.ok(velocities.every(({ x, y }) => y > 0 && Math.abs(Math.hypot(x, y) - 250) < 1e-10));
+  assert.ok(getBossMagicVolleyVelocities(270, 10).every(({ y }) => y > 0));
+});
+
+test('ボスは攻撃中だけ白い魔法弾を発射する', () => {
+  assert.equal(canBossFireRangedAttack(0, 'none', 2_000, 0, 0, 12_000), false);
+  assert.equal(canBossFireRangedAttack(1, 'none', 2_000, 0, 0, 12_000), true);
+  assert.equal(canBossFireRangedAttack(2, 'none', 2_000, 0, 0, 12_000), false);
+  assert.equal(canBossFireRangedAttack(2, 'wait', 2_000, 0, 0, 12_000), false);
+  assert.equal(canBossFireRangedAttack(3, 'barrier-break', 2_000, 0, 0, 12_000), false);
+  assert.equal(canBossFireRangedAttack(2, 'present', 2_000, 2_500, 0, 12_000), false);
+  assert.equal(canBossFireRangedAttack(2, 'present', 2_500, 2_000, 2_600, 12_000), false);
+  assert.equal(canBossFireRangedAttack(2, 'present', 2_900, 2_600, 2_200, 12_000), true);
+  assert.equal(canBossFireRangedAttack(2, 'present', 14_600, 2_600, 2_200, 12_000), false);
+});
+
 test('ハードのレーザーは画面下端まで延び、予告中は当たらず細く消える', () => {
   assert.equal(getHardLaserEndX(100, 100, 200, 400, 800), 100 + 100 * 700 / 300);
   assert.equal(getHardLaserWidth(999), 0);
@@ -257,12 +290,13 @@ test('ハードのレーザーは画面下端まで延び、予告中は当た�
   assert.equal(getHardLaserWidth(1_500), 0);
 });
 
-test('怒り攻撃の交差レーザーは従来の表示時間を保つ', () => {
-  assert.equal(getHardLaserWidth(2_200, 1_000, 500, 40, 1_200), 40);
-  assert.equal(getHardLaserWidth(2_450, 1_000, 500, 40, 1_200), 20);
-  assert.equal(getHardLaserWidth(2_700, 1_000, 500, 40, 1_200), 0);
-  assert.equal(getHardLaserWidth(2_750, 1_000, 500, 80, 1_500), 40);
-  assert.equal(getHardLaserWidth(3_000, 1_000, 500, 80, 1_500), 0);
+test('怒り攻撃の交差レーザーと最後の太い縦レーザーは同じ0.5秒で消える', () => {
+  assert.equal(getHardLaserWidth(1_000, 1_000, 500, 40), 40);
+  assert.equal(getHardLaserWidth(1_250, 1_000, 500, 40), 20);
+  assert.equal(getHardLaserWidth(1_500, 1_000, 500, 40), 0);
+  assert.equal(getHardLaserWidth(1_000, 1_000, 500, 80), 80);
+  assert.equal(getHardLaserWidth(1_250, 1_000, 500, 80), 40);
+  assert.equal(getHardLaserWidth(1_500, 1_000, 500, 80), 0);
 });
 
 test('障壁破壊後は台詞の後に返球し、その後でレーザーを始める', () => {
@@ -297,9 +331,15 @@ test('音符はボスから下向きへ進みつつ左右に大きく湾曲す�
   assert.ok(curvedLeft.x > 270);
 });
 
+test('通常・ハードの音符は発射間隔を広げ、共通の軌道を少し遅くする', () => {
+  assert.equal(getBossNoteSpawnInterval(false), 700);
+  assert.equal(getBossNoteSpawnInterval(true), 1_400);
+  assert.equal(BOSS_NOTE_SPEED_MULTIPLIER, 0.85);
+  assert.equal(getBossNotePosition(270, 150, Math.PI / 2, true, 1_000).radius, 230 * BOSS_NOTE_SPEED_MULTIPLIER);
+});
+
 test('ボスの行動はフェーズごとに指定順で進む', () => {
-  assert.equal(getNextBossSkill(2, 'present'), 'wait');
-  assert.equal(getNextBossSkill(2, 'wait'), 'snow');
+  assert.equal(getNextBossSkill(2, 'present'), 'snow');
   assert.equal(getNextBossSkill(2, 'snow'), 'music');
   assert.equal(getNextBossSkill(2, 'music'), 'none');
   assert.equal(getNextBossSkill(3, 'wait'), 'dance');
@@ -601,7 +641,7 @@ test('ボス撃破後の傾きは待機後に右方向へゆっくり完了す�
   assert.equal(getBossDefeatTiltRadians(2_800, 1_800, 1_000, maximum), maximum);
 });
 
-test('ハード撃破後の傾きは台詞後に滑らかに戻る', () => {
+test('撃破後の傾きは最後の台詞の前に滑らかに戻る', () => {
   const maximum = Math.PI / 24;
   assert.equal(getBossDefeatReturnTiltRadians(0, 800, maximum), maximum);
   const quarter = getBossDefeatReturnTiltRadians(200, 800, maximum);
@@ -611,12 +651,44 @@ test('ハード撃破後の傾きは台詞後に滑らかに戻る', () => {
   assert.equal(getBossDefeatReturnTiltRadians(800, 800, maximum), 0);
 });
 
-test('未ログイン時の操作方法解放は30日で失効する', () => {
-  const now = Date.UTC(2026, 11, 16);
-  const temporary = createSnowBreakoutControlUnlockRecord(now);
-  assert.equal(parseSnowBreakoutControlUnlockRecord(temporary, temporary.expiresAt - 1)?.expiresAt, temporary.expiresAt);
-  assert.equal(parseSnowBreakoutControlUnlockRecord(temporary, temporary.expiresAt), null);
-  assert.equal(parseSnowBreakoutControlUnlockRecord({ ...temporary, unlockedAt: Number.NaN }, now), null);
+test('通常フェーズ1の魔法弾と雪結晶は交互で、雪結晶は1発だけバーへ向かう', () => {
+  assert.equal(getBossRangedShotKind(false, 1, 'none', 'magic'), 'magic');
+  assert.equal(getBossRangedShotKind(false, 1, 'none', 'snowflake'), 'snowflake');
+  assert.equal(getNextBossRangedShot('magic'), 'snowflake');
+  assert.equal(getNextBossRangedShot('snowflake'), 'magic');
+  const velocity = getAimedSnowflakeVelocity(100, 200);
+  assert.ok(velocity.x > 0 && velocity.y > 0);
+  assert.ok(Math.abs(Math.hypot(velocity.x, velocity.y) - 190) < 0.001);
+});
+
+test('通常モードの粉雪単体中は魔法弾と雪結晶を交互に出し、他の技とハードは魔法弾を維持する', () => {
+  assert.equal(getBossRangedShotKind(false, 2, 'snow', 'magic'), 'magic');
+  assert.equal(getBossRangedShotKind(false, 2, 'snow', 'snowflake'), 'snowflake');
+  assert.equal(getBossRangedShotKind(false, 3, 'snow', 'magic'), 'magic');
+  assert.equal(getBossRangedShotKind(false, 3, 'snow', 'snowflake'), 'snowflake');
+  assert.equal(getBossRangedShotKind(false, 2, 'music', 'magic'), 'magic');
+  assert.equal(getBossRangedShotKind(true, 2, 'snow', 'magic'), 'magic');
+  assert.equal(getBossRangedShotKind(true, 3, 'icicle-snow', 'magic'), 'magic');
+});
+
+test('操作方法は端末と上下の選択肢で決まる', () => {
+  assert.equal(getSnowBreakoutControlMethod('mouse', 'top'), 'follow');
+  assert.equal(getSnowBreakoutControlMethod('mouse', 'bottom'), 'point');
+  assert.equal(getSnowBreakoutControlMethod('touch', 'top'), 'relative');
+  assert.equal(getSnowBreakoutControlMethod('touch', 'bottom'), 'point');
+});
+
+test('HTTP環境でrandomUUIDがなくてもリトライ用UUID v4を生成する', () => {
+  const retryId = createSnowBreakoutRetryId({
+    randomUUID: undefined,
+    getRandomValues(bytes) {
+      for (let index = 0; index < bytes.length; index += 1) bytes[index] = index;
+      return bytes;
+    },
+  });
+  assert.equal(retryId, '00010203-0405-4607-8809-0a0b0c0d0e0f');
+  assert.match(retryId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(createSnowBreakoutRetryId({ randomUUID: () => retryId }), retryId);
 });
 
 test('ボールの取り上げは現在地から浮遊してボス側へ到達する', () => {
@@ -732,6 +804,11 @@ test('ハードの雪結晶は5回の出現で画面幅全体に散る', () => {
 });
 
 test('ハードの落下つららは個々に加速し、攻撃は12秒続く', () => {
+  assert.ok(42 - 88 + HARD_FALLING_ICICLE_SLOW_SPEED * HARD_FALLING_ICICLE_SLOW_DURATION / 1_000 < 0);
+  assert.equal(getHardFallingIcicleAttackSpeed(0), HARD_FALLING_ICICLE_SLOW_SPEED);
+  assert.equal(getHardFallingIcicleAttackSpeed(HARD_FALLING_ICICLE_SLOW_DURATION - 1), HARD_FALLING_ICICLE_SLOW_SPEED);
+  assert.equal(getHardFallingIcicleAttackSpeed(HARD_FALLING_ICICLE_SLOW_DURATION), getHardFallingIcicleSpeed(0));
+  assert.equal(getHardFallingIcicleAttackSpeed(HARD_FALLING_ICICLE_SLOW_DURATION + 500), getHardFallingIcicleSpeed(500));
   assert.ok(getHardFallingIcicleSpeed(0) > 0);
   assert.ok(getHardFallingIcicleSpeed(500) > getHardFallingIcicleSpeed(0));
   assert.ok(getHardFallingIcicleSpeed(1_000) > getHardFallingIcicleSpeed(500));
@@ -741,6 +818,12 @@ test('ハードの落下つららは個々に加速し、攻撃は12秒続く', 
   assert.equal(canFinishHardFallingIcicleAttack(11_999, 0), false);
   assert.equal(canFinishHardFallingIcicleAttack(12_000, 1), false);
   assert.equal(canFinishHardFallingIcicleAttack(12_000, 0), true);
+});
+
+test('最後の挟みレーザーはバーから離し、画面端では表示範囲に収める', () => {
+  assert.deepEqual(getHardLaserFlankXs(270, 540, 112), [158, 382]);
+  assert.deepEqual(getHardLaserFlankXs(56, 540, 112), [20, 168]);
+  assert.deepEqual(getHardLaserFlankXs(484, 540, 112), [372, 520]);
 });
 
 test('ハードのプレゼントは角度を変えつつ必ず下向きに投げる', () => {

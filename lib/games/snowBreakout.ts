@@ -69,7 +69,6 @@ export const ROAD_SPECIAL_TELEGRAPH_DURATION = 260;
 export const ROAD_SLOW_DURATION = 1_000;
 export const ROAD_FREEZE_DURATION = 500;
 export const ROAD_SLOWED_PADDLE_SPEED = 180;
-export const SNOW_BREAKOUT_CONTROL_UNLOCK_DURATION = 30 * 24 * 60 * 60 * 1_000;
 export const ENEMY_HEART_DOWNWARD_REFLECT_CHANCE = 0.3;
 export const BOSS_MAX_HP = 100;
 export const BOSS_PHASE_TWO_HP = 66;
@@ -82,34 +81,6 @@ export const SNOW_BREAKOUT_SCORE = {
   paddleReturn: 1,
   bossDefeat: 1_000,
 } as const;
-
-export type SnowBreakoutControlUnlockRecord = {
-  version: 1;
-  unlockedAt: number;
-  expiresAt: number;
-};
-
-export function createSnowBreakoutControlUnlockRecord(now = Date.now()) {
-  return {
-    version: 1,
-    unlockedAt: now,
-    expiresAt: now + SNOW_BREAKOUT_CONTROL_UNLOCK_DURATION,
-  } satisfies SnowBreakoutControlUnlockRecord;
-}
-
-export function parseSnowBreakoutControlUnlockRecord(value: unknown, now = Date.now()) {
-  if (!value || typeof value !== 'object') return null;
-  const record = value as Partial<SnowBreakoutControlUnlockRecord>;
-  if (
-    record.version !== 1 ||
-    typeof record.unlockedAt !== 'number' ||
-    !Number.isFinite(record.unlockedAt) ||
-    typeof record.expiresAt !== 'number' ||
-    !Number.isFinite(record.expiresAt)
-  ) return null;
-  if (record.expiresAt <= now) return null;
-  return record as SnowBreakoutControlUnlockRecord;
-}
 
 export function canAwardSnowBreakoutScore(phase: string) {
   return phase === 'road-playing' || phase === 'boss-playing';
@@ -186,10 +157,9 @@ export function getHardLaserEndX(fromX: number, fromY: number, targetX: number, 
   return fromX + (targetX - fromX) * (bottomY - fromY) / Math.max(1, targetY - fromY);
 }
 
-export function getHardLaserWidth(age: number, warning = 1_000, shot = 500, fullWidth = 20, hold = 0) {
-  if (age < warning || age >= warning + hold + shot) return 0;
-  if (age < warning + hold) return fullWidth;
-  return fullWidth * (1 - (age - warning - hold) / shot);
+export function getHardLaserWidth(age: number, warning = 1_000, shot = 500, fullWidth = 20) {
+  if (age < warning || age >= warning + shot) return 0;
+  return fullWidth * (1 - (age - warning) / shot);
 }
 
 export function getHardBarrierBreakSchedule(startAt: number, messageDuration: number, actionDelay: number) {
@@ -236,7 +206,7 @@ export function getBossNotePosition(
   clockwise: boolean,
   elapsedMilliseconds: number,
 ) {
-  const elapsedSeconds = Math.max(0, elapsedMilliseconds) / 1_000;
+  const elapsedSeconds = Math.max(0, elapsedMilliseconds) / 1_000 * BOSS_NOTE_SPEED_MULTIPLIER;
   const radius = elapsedSeconds * 230;
   const curveDirection = clockwise ? 1 : -1;
   const lateralCurve = Math.sin(elapsedSeconds * 3.1) * (70 + elapsedSeconds * 32)
@@ -250,10 +220,15 @@ export function getBossNotePosition(
   };
 }
 
+export const BOSS_NOTE_SPEED_MULTIPLIER = 0.85;
+
+export function getBossNoteSpawnInterval(hardMode: boolean) {
+  return hardMode ? 1_400 : 700;
+}
+
 export function getNextBossSkill(phase: 2 | 3, currentSkill: string) {
   if (phase === 2) {
-    if (currentSkill === 'present') return 'wait' as const;
-    if (currentSkill === 'wait') return 'snow' as const;
+    if (currentSkill === 'present') return 'snow' as const;
     if (currentSkill === 'snow') return 'music' as const;
     return 'none' as const;
   }
@@ -631,6 +606,64 @@ export function getTutorialTwoShotVelocities(
   }));
 }
 
+export function getBossMagicVolleyVelocities(deltaX: number, deltaY: number, speed = 250) {
+  const angle = Math.atan2(Math.max(120, deltaY), deltaX);
+  return [-0.24, 0, 0.24].map((offset) => ({
+    x: Math.cos(angle + offset) * speed,
+    y: Math.sin(angle + offset) * speed,
+  }));
+}
+
+export function getAimedSnowflakeVelocity(deltaX: number, deltaY: number, speed = 190) {
+  const downwardY = Math.max(50, deltaY);
+  const scale = speed / Math.hypot(deltaX, downwardY);
+  return { x: deltaX * scale, y: downwardY * scale };
+}
+
+export function getNextBossRangedShot(current: 'magic' | 'snowflake') {
+  return current === 'magic' ? 'snowflake' as const : 'magic' as const;
+}
+
+export function getBossRangedShotKind(
+  hardMode: boolean,
+  phase: 0 | 1 | 2 | 3,
+  skill: string,
+  nextShot: 'magic' | 'snowflake',
+) {
+  if (!hardMode && skill === 'snow') return nextShot;
+  if (!hardMode && phase === 1) return nextShot;
+  return 'magic' as const;
+}
+
+export type SnowBreakoutControlMethod = 'relative' | 'follow' | 'point';
+
+export function getSnowBreakoutControlMethod(device: 'mouse' | 'touch', choice: 'top' | 'bottom'): SnowBreakoutControlMethod {
+  return choice === 'bottom' ? 'point' : device === 'mouse' ? 'follow' : 'relative';
+}
+
+export function createSnowBreakoutRetryId(cryptoSource: Crypto) {
+  if (typeof cryptoSource.randomUUID === 'function') return cryptoSource.randomUUID();
+  const bytes = cryptoSource.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function canBossFireRangedAttack(
+  phase: 0 | 1 | 2 | 3,
+  skill: string,
+  frameTime: number,
+  activeAt: number,
+  messageUntil: number,
+  duration: number,
+) {
+  if (phase === 0 || frameTime < activeAt || frameTime < messageUntil) return false;
+  if (phase === 1 && skill === 'none') return true;
+  return skill !== 'none' && skill !== 'wait' && skill !== 'barrier-break'
+    && frameTime < activeAt + duration;
+}
+
 export function hasCompletedTutorialThreeSurvival(elapsedMilliseconds: number) {
   return elapsedMilliseconds >= TUTORIAL_THREE_SURVIVAL_DURATION;
 }
@@ -693,6 +726,20 @@ export function getHardCrystalSpawnX(spawnIndex: number, randomValue: number, wi
 
 export function getHardFallingIcicleSpeed(elapsedMilliseconds: number) {
   return Math.min(1_500, 220 + Math.max(0, elapsedMilliseconds) / 1_000 * 400);
+}
+
+export const HARD_FALLING_ICICLE_SLOW_DURATION = 1_200;
+export const HARD_FALLING_ICICLE_SLOW_SPEED = 30;
+
+export function getHardFallingIcicleAttackSpeed(elapsedMilliseconds: number) {
+  if (elapsedMilliseconds < HARD_FALLING_ICICLE_SLOW_DURATION) return HARD_FALLING_ICICLE_SLOW_SPEED;
+  return getHardFallingIcicleSpeed(elapsedMilliseconds - HARD_FALLING_ICICLE_SLOW_DURATION);
+}
+
+export function getHardLaserFlankXs(targetX: number, width: number, paddleWidth: number) {
+  const offset = paddleWidth;
+  const clamp = (x: number) => Math.max(20, Math.min(width - 20, x));
+  return [clamp(targetX - offset), clamp(targetX + offset)];
 }
 
 export function getHardPresentLaunchVelocity(

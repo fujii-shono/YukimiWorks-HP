@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useFirebaseAuth } from '@/components/auth/FirebaseAuthProvider';
 import { FixedGameCanvas, type GameCanvasViewport } from '@/components/games/FixedGameCanvas';
@@ -42,6 +43,7 @@ import {
   getBossDanceRotation,
   getBossIcicleVolleyVelocities,
   getBossNotePosition,
+  getBossNoteSpawnInterval,
   getClearScreenFadeAlpha,
   getCountdownFadeAlpha,
   forceUpwardPaddleReturnY,
@@ -62,7 +64,11 @@ import {
   getEnemySpecialRepeatInterval,
   canBossUseIcicleDuringSkill,
   canAwardSnowBreakoutScore,
-  createSnowBreakoutControlUnlockRecord,
+  getAimedSnowflakeVelocity,
+  getNextBossRangedShot,
+  getBossRangedShotKind,
+  getSnowBreakoutControlMethod,
+  createSnowBreakoutRetryId,
   shouldApplyBossLaunchedBallCollision,
   shouldApplyReflectedProjectileCollision,
   shouldLockPaddleBelowOwnedBall,
@@ -81,7 +87,8 @@ import {
   getHardCrystalSpawnX,
   HARD_CRYSTAL_SPAWN_INTERVAL,
   HARD_CRYSTAL_DRIFT_AMPLITUDE,
-  getHardFallingIcicleSpeed,
+  getHardFallingIcicleAttackSpeed,
+  getHardLaserFlankXs,
   getHardPresentLaunchVelocity,
   isHardBluePresent,
   getBossPresentSpawnY,
@@ -101,6 +108,8 @@ import {
   getTutorialOneBossReturnVelocity,
   getTutorialOneDialogue,
   getTutorialTwoShotVelocities,
+  getBossMagicVolleyVelocities,
+  canBossFireRangedAttack,
   getTutorialCompleteSnowSpeedMultiplier,
   getTutorialPresentLaunchVelocity,
   hasCompletedTutorialThreeSurvival,
@@ -115,7 +124,6 @@ import {
   isBallInBossContactDamageZone,
   isTutorialOneComplete,
   reduceSnowBreakoutPlayerHp,
-  parseSnowBreakoutControlUnlockRecord,
   resolvePaddleReturnVelocity,
   rotateVector,
   shouldKeepGoldenBall,
@@ -131,7 +139,7 @@ import {
   shouldStartBossDesperation,
   SNOW_BREAKOUT_SCORE,
   type Rect,
-  type SnowBreakoutControlUnlockRecord,
+  type SnowBreakoutControlMethod,
   type SnowBreakoutBlockKind,
 } from '@/lib/games/snowBreakout';
 import {
@@ -179,7 +187,8 @@ const BOSS_HP_FILL_DURATION = 2_000;
 const BOSS_BARRIER_HEIGHT = 34;
 const BOSS_PRESENT_DURATION = 12_000;
 const BOSS_SKILL_DURATION = 12_000;
-const BOSS_SUMMON_INTERVAL = 3_600;
+const BOSS_RANGED_ATTACK_INTERVAL = 3_600;
+const BOSS_RANGED_ATTACK_START_DELAY = 900;
 const BOSS_PRESENT_FADE_DURATION = 500;
 const BOSS_ATTACK_FADE_IN_DURATION = 500;
 const BOSS_ACTION_DELAY = 650;
@@ -191,6 +200,8 @@ const PHASE_PADDLE_RETURN_DURATION = 1_200;
 const BOSS_VOLLEY_DURATION = 12_000;
 const BOSS_VOLLEY_INTERVAL = 3_000;
 const BOSS_FALLING_ICICLE_INTERVAL = 900;
+const ICICLE_RENDER_HEIGHT = 88;
+const HARD_FALLING_ICICLE_SPAWN_Y = FIELD_TOP - ICICLE_RENDER_HEIGHT / 2;
 const HARD_PRESENT_MAX_COUNT = 9;
 const HARD_PRESENT_INTERVAL = BOSS_SKILL_DURATION / HARD_PRESENT_MAX_COUNT;
 const HARD_PRESENT_BOUNCE_DURATION = 220;
@@ -198,8 +209,6 @@ const HARD_LASER_WARNING_DURATION = 1_000;
 const HARD_LASER_SHOT_DURATION = 500;
 const HARD_LASER_WAVE_INTERVAL = 2_400;
 const HARD_ANGER_LASER_WAVE_INTERVAL = 2_800;
-const HARD_ANGER_CROSS_HOLD_DURATION = 1_200;
-const HARD_CENTER_LASER_VISIBLE_DURATION = 2_000;
 const BOSS_HEAVY_PRESENT_LAUNCH_GAP = 1_000;
 const BOSS_DESPERATION_BLOCK_WIDTH = 84;
 const BOSS_DESPERATION_BLOCK_HEIGHT = 42;
@@ -219,9 +228,10 @@ const SKIP_RANKING_BUTTON_RECT = { x: 150, y: 610, width: 240, height: 48 };
 const PAUSE_BUTTON_RECT = { x: 484, y: 5, width: 48, height: 30 };
 const SCORE_POPUP_DURATION = 900;
 const BOSS_SCORE_POPUP_DURATION = 1_800;
-const CONTROL_UNLOCK_STORAGE_KEY = 'yukimi:snow-breakout:control-unlock:v1';
 const CONTROL_CHOICE_TOP_RECT = { x: 70, y: 265, width: 400, height: 125 };
 const CONTROL_CHOICE_BOTTOM_RECT = { x: 70, y: 425, width: 400, height: 125 };
+const PAUSE_CONTROL_TOP_RECT = { x: 70, y: 352, width: 400, height: 72 };
+const PAUSE_CONTROL_BOTTOM_RECT = { x: 70, y: 444, width: 400, height: 72 };
 const PENDING_RANKING_STORAGE_KEY = 'yukimi:snow-breakout:pending-ranking:v1';
 const PENDING_RETRY_STORAGE_KEY = 'yukimi:snow-breakout:pending-retry:v1';
 const OPEN_ACCOUNT_EVENT = 'yukimi:open-account';
@@ -312,7 +322,7 @@ type GamePhase =
   | 'won'
   | 'lost';
 
-type ControlMethod = 'relative' | 'follow' | 'point';
+type ControlMethod = SnowBreakoutControlMethod;
 type ControlSelectionDevice = 'mouse' | 'touch';
 
 type Ball = {
@@ -388,7 +398,6 @@ type BossLaser = {
   startedAt: number;
   hit: boolean;
   widthScale?: number;
-  holdDuration?: number;
 };
 
 type BossSnowCrystal = {
@@ -509,6 +518,7 @@ type GameState = {
   mouseTargetX: number | null;
   mouseTargetY: number | null;
   controlMethod: ControlMethod;
+  pendingControlMethod: ControlMethod | null;
   controlSelectionDevice: ControlSelectionDevice;
   countdownUntil: number;
   retryLaunchTargetsBlock: boolean;
@@ -548,7 +558,8 @@ type GameState = {
   bossHitFlashUntil: number;
   bossBarrierActive: boolean;
   bossBarrierSpawnedAt: number;
-  bossNextEnemyAt: number;
+  bossNextRangedAt: number;
+  bossNextShot: 'magic' | 'snowflake';
   bossNextIcicleAt: number;
   bossSkill: 'none' | 'wait' | 'present' | 'snow' | 'music' | 'dance' | 'heavy-present' | 'icicle-volley' | 'falling-icicle' | 'barrier-break' | 'laser' | 'laser-flank' | 'anger-cross' | 'anger-center' | 'music-present' | 'icicle-snow';
   bossSkillStartedAt: number;
@@ -677,6 +688,7 @@ function createGameState(width: number, height: number, frameTime = 0): GameStat
     mouseTargetX: null,
     mouseTargetY: null,
     controlMethod: 'relative',
+    pendingControlMethod: null,
     controlSelectionDevice: 'touch',
     countdownUntil: 0,
     retryLaunchTargetsBlock: false,
@@ -726,7 +738,8 @@ function createGameState(width: number, height: number, frameTime = 0): GameStat
     bossHitFlashUntil: 0,
     bossBarrierActive: false,
     bossBarrierSpawnedAt: 0,
-    bossNextEnemyAt: 0,
+    bossNextRangedAt: 0,
+    bossNextShot: 'magic',
     bossNextIcicleAt: 0,
     bossSkill: 'none',
     bossSkillStartedAt: 0,
@@ -2301,6 +2314,7 @@ function startBossIntro(state: GameState, frameTime: number) {
   state.bossMessage = null;
   state.blocks = [];
   fadeOutCombatants(state, frameTime, true);
+  state.roadEnemies = [];
   resetBossPhaseAttacks(state, frameTime);
   schedulePhasePaddleReturn(state, frameTime);
   attachHeartBallToPaddle(state);
@@ -2310,7 +2324,8 @@ function startBossPlaying(state: GameState, frameTime: number) {
   state.phase = 'boss-playing';
   state.bossPhase = 1;
   state.bossPhaseStartedAt = frameTime;
-  state.bossNextEnemyAt = frameTime + 900;
+  state.bossNextRangedAt = frameTime + BOSS_RANGED_ATTACK_START_DELAY;
+  state.bossNextShot = 'magic';
   state.bossNextIcicleAt = state.hardMode ? frameTime : frameTime + 4_500;
   state.bossMessage = null;
   clearBossOwnedBall(state);
@@ -2362,7 +2377,7 @@ function launchHardLasers(state: GameState, frameTime: number, width: number, he
   const bossY = boss.y + boss.height * 0.55;
   const targetX = state.paddleX + PADDLE_WIDTH / 2;
   const targetY = state.paddleY + PADDLE_HEIGHT / 2;
-  const add = (fromX: number, fromY: number, aimX: number, aimY: number, widthScale = 1, holdDuration = 0) => {
+  const add = (fromX: number, fromY: number, aimX: number, aimY: number, widthScale = 1) => {
     state.bossLasers.push({
       fromX, fromY,
       toX: Math.max(0, Math.min(width, getHardLaserEndX(fromX, fromY, aimX, aimY, height))),
@@ -2370,7 +2385,6 @@ function launchHardLasers(state: GameState, frameTime: number, width: number, he
       startedAt: frameTime,
       hit: false,
       widthScale: widthScale * (state.hardPhaseThreeSequence === 2 ? 2 : 1),
-      holdDuration,
     });
   };
   const diagonalCross = (aimX: number, aimY: number) => {
@@ -2378,7 +2392,7 @@ function launchHardLasers(state: GameState, frameTime: number, width: number, he
     add(width * 0.9, FIELD_TOP, aimX, aimY);
   };
   if (state.bossSkill === 'anger-center') {
-    add(width / 2, FIELD_TOP, width / 2, targetY, 2, HARD_CENTER_LASER_VISIBLE_DURATION - HARD_LASER_SHOT_DURATION);
+    add(width / 2, FIELD_TOP, width / 2, targetY, 2);
   } else if (state.bossSkill === 'anger-cross') {
     const span = Math.hypot(width, height) * 2;
     const addCrossing = (fromX: number, fromY: number, toX: number, toY: number) => {
@@ -2387,7 +2401,6 @@ function launchHardLasers(state: GameState, frameTime: number, width: number, he
         startedAt: frameTime,
         hit: false,
         widthScale: 2,
-        holdDuration: HARD_ANGER_CROSS_HOLD_DURATION,
       });
     };
     addCrossing(targetX - span, targetY - span, targetX + span, targetY + span);
@@ -2398,8 +2411,7 @@ function launchHardLasers(state: GameState, frameTime: number, width: number, he
     add(width / 2, FIELD_TOP, width / 2, targetY);
     diagonalCross(width / 2, height / 2);
   } else if (state.bossSkill === 'laser-flank' && step === 3) {
-    for (const direction of [-1, 1]) {
-      const x = targetX + direction * PADDLE_WIDTH * 0.75;
+    for (const x of getHardLaserFlankXs(targetX, width, PADDLE_WIDTH)) {
       add(x, bossY, x, targetY);
     }
   } else {
@@ -2412,7 +2424,7 @@ function updateHardLasers(state: GameState, frameTime: number) {
     const age = frameTime - laser.startedAt;
     const beamWidth = getHardLaserWidth(
       age, HARD_LASER_WARNING_DURATION, HARD_LASER_SHOT_DURATION,
-      PADDLE_HEIGHT * (laser.widthScale ?? 1), laser.holdDuration ?? 0,
+      PADDLE_HEIGHT * (laser.widthScale ?? 1),
     );
     if (beamWidth <= 0 || laser.hit) continue;
     const dx = laser.toX - laser.fromX;
@@ -2429,7 +2441,7 @@ function updateHardLasers(state: GameState, frameTime: number) {
     }
   }
   state.bossLasers = state.bossLasers.filter((laser) =>
-    frameTime - laser.startedAt < HARD_LASER_WARNING_DURATION + (laser.holdDuration ?? 0) + HARD_LASER_SHOT_DURATION);
+    frameTime - laser.startedAt < HARD_LASER_WARNING_DURATION + HARD_LASER_SHOT_DURATION);
 }
 
 function getHardCrystalPosition(crystal: BossSnowCrystal, frameTime: number) {
@@ -2478,7 +2490,7 @@ function startBossPhaseOpening(state: GameState, phase: 2 | 3, frameTime: number
     state.bossNextPresentAt = state.bossSkillActiveAt;
     state.bossPresentCount = 0;
     state.bossLaserStep = 0;
-    state.bossNextEnemyAt = state.bossSkillActiveAt + 900;
+    state.bossNextRangedAt = state.bossSkillActiveAt + BOSS_RANGED_ATTACK_START_DELAY;
     return;
   }
   if (phase === 2) {
@@ -2488,6 +2500,7 @@ function startBossPhaseOpening(state: GameState, phase: 2 | 3, frameTime: number
     fadeOutCombatants(state, frameTime);
     state.bossSkillActiveAt = frameTime + BOSS_MESSAGE_DURATION + BOSS_ACTION_DELAY;
     state.bossSkillStartedAt = state.bossSkillActiveAt;
+    state.bossNextRangedAt = state.bossSkillActiveAt + BOSS_RANGED_ATTACK_START_DELAY;
     return;
   }
 
@@ -2497,13 +2510,13 @@ function startBossPhaseOpening(state: GameState, phase: 2 | 3, frameTime: number
   state.bossSkillActiveAt = frameTime;
   state.bossSkillStartedAt = frameTime;
   state.bossPhaseThreeOpeningStage = 1;
-  state.bossNextEnemyAt = frameTime + 900;
+  state.bossNextRangedAt = frameTime + BOSS_RANGED_ATTACK_START_DELAY;
   state.bossNextIcicleAt = frameTime;
 }
 
 function getBossSkillDuration(skill: GameState['bossSkill'], hardMode = false) {
-  if (skill === 'anger-cross') return HARD_ANGER_LASER_WAVE_INTERVAL + HARD_LASER_WARNING_DURATION + HARD_ANGER_CROSS_HOLD_DURATION + HARD_LASER_SHOT_DURATION + 100;
-  if (skill === 'anger-center') return HARD_LASER_WARNING_DURATION + HARD_CENTER_LASER_VISIBLE_DURATION + 300;
+  if (skill === 'anger-cross') return HARD_ANGER_LASER_WAVE_INTERVAL + HARD_LASER_WARNING_DURATION + HARD_LASER_SHOT_DURATION + 100;
+  if (skill === 'anger-center') return HARD_LASER_WARNING_DURATION + HARD_LASER_SHOT_DURATION + 300;
   if (skill === 'laser' || skill === 'laser-flank') return BOSS_SKILL_DURATION;
   if (skill === 'barrier-break') return 0;
   if (skill === 'dance') return BOSS_DANCE_WAVE_DURATION + BOSS_SKILL_DURATION;
@@ -2565,7 +2578,7 @@ function enterBossPhase(state: GameState, phase: 2 | 3, frameTime: number) {
     state.bossMessage = state.hardMode ? 'もう負けないよ！' : 'もう隙間は通さないよ！';
     state.bossMessageUntil = frameTime + BOSS_MESSAGE_DURATION;
   }
-  state.bossNextEnemyAt = frameTime + BOSS_MESSAGE_DURATION;
+  state.bossNextRangedAt = 0;
   state.bossNextIcicleAt = frameTime + 6_000;
 }
 
@@ -2790,7 +2803,7 @@ function updateRoadProjectiles(
     }
     const projectileRadius = getRoadProjectileRadius(projectile);
     if (projectile.fallingStartedAt !== undefined) {
-      projectile.velocityY = getHardFallingIcicleSpeed(frameTime - projectile.fallingStartedAt);
+      projectile.velocityY = getHardFallingIcicleAttackSpeed(frameTime - projectile.fallingStartedAt);
     }
     projectile.x += projectile.velocityX * deltaTime;
     projectile.y += projectile.velocityY * deltaTime;
@@ -3216,6 +3229,7 @@ function startNextBossSkill(state: GameState, frameTime: number) {
       ? BOSS_MESSAGE_DURATION + BOSS_ACTION_DELAY
       : state.bossPhase === 1 && previousSkill === 'none' ? 0 : BOSS_ACTION_DELAY);
     state.bossSkillStartedAt = state.bossSkillActiveAt;
+    state.bossNextRangedAt = state.bossSkillActiveAt + BOSS_RANGED_ATTACK_START_DELAY;
     state.bossNextIcicleAt = state.bossSkillActiveAt;
     state.bossNextNoteAt = state.bossSkillActiveAt + (state.bossPhase === 3 && state.bossSkill === 'dance'
       ? BOSS_DANCE_WAVE_DURATION : 0);
@@ -3244,6 +3258,7 @@ function startNextBossSkill(state: GameState, frameTime: number) {
   const phase = state.bossPhase === 2 ? 2 : 3;
   if (phase === 2) {
     state.bossSkill = getNextBossSkill(phase, previousSkill);
+    if (previousSkill === 'present') state.bossPresentFadeStartedAt = 0;
   } else if (state.bossBarrierActive) {
     state.bossSkill = getNextBossBarrierSkill(previousSkill);
   } else if (state.bossPhaseThreeOpeningStage !== 3) {
@@ -3263,6 +3278,8 @@ function startNextBossSkill(state: GameState, frameTime: number) {
           : null;
   state.bossSkillActiveAt = frameTime + (state.bossMessage ? BOSS_MESSAGE_DURATION + BOSS_ACTION_DELAY : BOSS_ACTION_DELAY);
   state.bossSkillStartedAt = state.bossSkillActiveAt;
+  if (state.bossSkill === 'snow') state.bossNextShot = 'magic';
+  state.bossNextRangedAt = state.bossSkillActiveAt + BOSS_RANGED_ATTACK_START_DELAY;
   state.bossMessageUntil = state.bossMessage ? frameTime + BOSS_MESSAGE_DURATION : 0;
   state.bossNextNoteAt = state.bossSkillActiveAt;
   if (previousSkill === 'dance' && state.bossSkill !== 'dance') {
@@ -3360,7 +3377,7 @@ function updateBossPhase(
     state.bossPhaseStartedAt += pause;
     state.bossSkillStartedAt += pause;
     state.bossSkillActiveAt += pause;
-    state.bossNextEnemyAt += pause;
+    if (state.bossNextRangedAt > 0) state.bossNextRangedAt += pause;
     state.bossNextIcicleAt += pause;
     state.bossNextNoteAt += pause;
     if (state.bossBallTakeActiveAt > 0) state.bossBallTakeActiveAt += pause;
@@ -3430,6 +3447,12 @@ function updateBossPhase(
     if (frameTime < state.bossMessageUntil) return;
     if (state.bossDefeatMessageStep === 2) {
       state.bossDefeatMessageStep = 3;
+      state.bossMessage = null;
+      state.bossMessageUntil = frameTime + BOSS_DEFEAT_RETURN_DURATION;
+      return;
+    }
+    if (state.bossDefeatMessageStep === 3) {
+      state.bossDefeatMessageStep = 4;
       state.bossMessage = '来年また遊びましょ！';
       state.bossMessageUntil = frameTime + BOSS_MESSAGE_DURATION;
       return;
@@ -3480,6 +3503,7 @@ function updateBossPhase(
       scheduleBossBallTake(state, frameTime, 0, SNOW_BREAKOUT_BASE_BALL_SPEED, ballReturnAt);
       state.bossSkillActiveAt = laserStartAt;
       state.bossSkillStartedAt = state.bossSkillActiveAt;
+      state.bossNextRangedAt = state.bossSkillActiveAt + BOSS_RANGED_ATTACK_START_DELAY;
     } else {
     state.bossAttackFadeStartedAt = frameTime;
     state.bossAttackFadeUntil = frameTime + BOSS_PRESENT_FADE_DURATION;
@@ -3602,9 +3626,9 @@ function updateBossPhase(
     state.roadProjectiles.push({
       kind: 'icicle',
       x: 35 + Math.random() * (viewport.width - 70),
-      y: -50,
+      y: state.hardMode ? HARD_FALLING_ICICLE_SPAWN_Y : -50,
       velocityX: 0,
-      velocityY: state.hardMode ? getHardFallingIcicleSpeed(0) : 210,
+      velocityY: state.hardMode ? getHardFallingIcicleAttackSpeed(0) : 210,
       rotation: 0,
       friendly: false,
       paddleContactLocked: false,
@@ -3625,7 +3649,7 @@ function updateBossPhase(
       clockwise: Math.random() < 0.5,
       spawnedAt: frameTime,
     });
-    state.bossNextNoteAt = frameTime + (state.hardMode ? 1_000 : 520);
+    state.bossNextNoteAt = frameTime + getBossNoteSpawnInterval(state.hardMode);
   }
   state.bossNotes = state.bossNotes.filter((note) => {
     const age = (frameTime - note.spawnedAt) / 1_000;
@@ -3652,46 +3676,50 @@ function updateBossPhase(
       && note.y < viewport.height + 120;
   });
 
-  const canSummon = state.bossBallTakeActiveAt <= 0 && (
-    state.bossPhase === 1 ||
-    (state.bossPhase === 2 && (state.hardMode || !shouldFadeBossCombatantsForSkill(state.bossSkill))) ||
-    (state.bossPhase === 3 && (state.hardMode || !shouldFadeBossCombatantsForSkill(state.bossSkill)))
-  );
-  if (canSummon && frameTime >= state.bossNextEnemyAt) {
-    const index = state.roadEnemies.length + 100;
-    const kind: RoadEnemy['kind'] = state.bossPhase === 3 && index % 2 === 0 ? 'stocking' : 'gingerbread';
-    const specialSelected = kind === 'gingerbread' || Math.random() < 0.5;
-    const enemy = createRoadEnemy(
-      index,
-      kind,
-      60 + Math.random() * (viewport.width - 120),
-      330,
+  if (
+    state.bossNextRangedAt > 0
+    && frameTime >= state.bossNextRangedAt
+    && state.bossPresentFadeStartedAt === 0
+    && canBossFireRangedAttack(
+      state.bossPhase,
+      state.bossSkill,
       frameTime,
-      specialSelected,
+      state.bossSkillActiveAt,
+      state.bossMessageUntil,
+      getBossSkillDuration(state.bossSkill, state.hardMode),
+    )
+  ) {
+    const boss = getCharacterRect(state, frameTime);
+    const x = boss.x + boss.width / 2;
+    const y = boss.y + boss.height * 0.72;
+    const targetX = state.paddleX + PADDLE_WIDTH / 2;
+    const targetY = state.paddleY + PADDLE_HEIGHT / 2;
+    const shot = getBossRangedShotKind(
+      state.hardMode,
+      state.bossPhase,
+      state.bossSkill,
+      state.bossNextShot,
     );
-    state.roadEnemies.push(enemy);
-    state.bossNextEnemyAt = frameTime + BOSS_SUMMON_INTERVAL;
-  }
-  for (const enemy of state.roadEnemies) {
-    if (enemy.gone) continue;
-    if (enemy.defeatedAt !== null || frameTime - enemy.spawnedAt >= ROAD_ENEMY_LIFETIME) {
-      if (enemy.defeatedAt === null || frameTime - enemy.defeatedAt >= ROAD_DEFEAT_FADE_DURATION) enemy.gone = true;
-      continue;
+    const velocities = shot === 'snowflake'
+      ? [getAimedSnowflakeVelocity(targetX - x, targetY - y)]
+      : getBossMagicVolleyVelocities(targetX - x, targetY - y);
+    for (const velocity of velocities) {
+      state.roadProjectiles.push({
+        kind: shot,
+        x,
+        y,
+        velocityX: velocity.x,
+        velocityY: velocity.y,
+        rotation: 0,
+        friendly: false,
+        paddleContactLocked: false,
+        bossContactDamageUntil: 0,
+      });
     }
-    prepareRepeatedEnemySpecialAttack(
-      enemy,
-      frameTime,
-      enemy.kind === 'gingerbread' ? 1 : 0.5,
-    );
-    if (frameTime < enemy.attackAt) continue;
-    if (enemy.forceMagicShot) {
-      fireEnemySpawnAttack(state, enemy, frameTime);
-      continue;
+    if (!state.hardMode && (state.bossPhase === 1 || state.bossSkill === 'snow')) {
+      state.bossNextShot = getNextBossRangedShot(state.bossNextShot);
     }
-    enemy.specialAttack = false;
-    fireRoadEnemyAttack(state, enemy, frameTime);
-    enemy.telegraphStartedAt = null;
-    enemy.attackAt = frameTime + ROAD_ATTACK_INTERVAL;
+    state.bossNextRangedAt = frameTime + BOSS_RANGED_ATTACK_INTERVAL;
   }
 
   const hasGap = state.blocks.some((block) => !block.alive);
@@ -4250,18 +4278,18 @@ function drawCharacter(
     ? 1 - exitProgress
     : state.phase === 'tutorial-complete' ? 0 : 1;
   const takingDamage = frameTime < state.bossHitFlashUntil;
-  const characterImage = takingDamage || (state.phase === 'boss-defeated' && (!state.hardMode || state.bossDefeatMessageStep <= 3))
+  const characterImage = takingDamage || (state.phase === 'boss-defeated' && state.bossDefeatMessageStep <= 3)
     ? assets.characterDamage ?? assets.character
     : assets.character;
   const shakeX = takingDamage ? Math.sin((state.bossHitFlashUntil - frameTime) / 18 * Math.PI) * 7 : 0;
   const blinkAlpha = takingDamage && Math.floor(frameTime / 55) % 2 === 0 ? 0.25 : 1;
-  const defeatTilt = state.phase === 'boss-defeated' && state.hardMode && state.bossDefeatMessageStep === 3
+  const defeatTilt = state.phase === 'boss-defeated' && state.bossDefeatMessageStep === 3
     ? getBossDefeatReturnTiltRadians(
       frameTime - (state.bossMessageUntil - BOSS_DEFEAT_RETURN_DURATION),
       BOSS_DEFEAT_RETURN_DURATION,
       BOSS_DEFEAT_TILT_RADIANS,
     )
-    : state.phase === 'boss-defeated' && state.hardMode && state.bossDefeatMessageStep >= 4
+    : state.phase === 'boss-defeated' && state.bossDefeatMessageStep >= 4
     ? 0
     : state.phase === 'boss-defeated'
     ? getBossDefeatTiltRadians(
@@ -4270,7 +4298,7 @@ function drawCharacter(
       BOSS_DEFEAT_TILT_DURATION,
       BOSS_DEFEAT_TILT_RADIANS,
     )
-    : state.phase === 'boss-exit' && !state.hardMode ? BOSS_DEFEAT_TILT_RADIANS : 0;
+    : 0;
   context.save();
   context.globalAlpha = spawnAlpha * exitAlpha * blinkAlpha;
   context.translate(boss.x + boss.width / 2, boss.y + boss.height * 0.9);
@@ -4416,7 +4444,7 @@ function drawRoadProjectiles(
       continue;
     }
     const width = projectile.kind === 'snowflake' ? 56 : 58;
-    const height = projectile.kind === 'snowflake' ? 56 : 88;
+    const height = projectile.kind === 'snowflake' ? 56 : ICICLE_RENDER_HEIGHT;
     context.save();
     context.translate(projectile.x, projectile.y);
     context.rotate(projectile.rotation);
@@ -4558,7 +4586,7 @@ function drawHardBossAttacks(
     const age = frameTime - laser.startedAt;
     const beamWidth = getHardLaserWidth(
       age, HARD_LASER_WARNING_DURATION, HARD_LASER_SHOT_DURATION,
-      PADDLE_HEIGHT * (laser.widthScale ?? 1), laser.holdDuration ?? 0,
+      PADDLE_HEIGHT * (laser.widthScale ?? 1),
     );
     const firing = beamWidth > 0;
     context.save();
@@ -4976,7 +5004,6 @@ function drawStatusText(
   assets: GameAssets,
   retryStatus: string | null,
   coinBalance: number | null,
-  showControlUnlockNotice: boolean,
 ) {
   context.save();
   context.textAlign = 'center';
@@ -5061,10 +5088,6 @@ function drawStatusText(
     context.fillStyle = 'rgba(7, 5, 24, 0.8)';
     context.fillRect(0, 0, viewport.width, viewport.height);
     context.fillStyle = state.phase === 'won' ? '#ffe488' : '#ff9da8';
-    if (state.phase === 'won' && showControlUnlockNotice) {
-      context.font = `26px ${viewport.fontFamily}`;
-      context.fillText('操作方法が解放されました', viewport.width / 2, 315);
-    }
     context.font = `48px ${viewport.fontFamily}`;
     context.fillText(state.phase === 'won' ? 'CLEAR!' : 'GAME OVER', viewport.width / 2, 380);
     context.fillStyle = '#ffffff';
@@ -5188,10 +5211,30 @@ function drawPauseOverlay(
   context.fillStyle = 'rgba(7, 5, 24, 0.68)';
   context.fillRect(0, 0, viewport.width, viewport.height);
   context.fillStyle = '#ffffff';
-  context.font = `56px ${viewport.fontFamily}`;
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  context.fillText('PAUSE', viewport.width / 2, viewport.height / 2);
+  context.font = `52px ${viewport.fontFamily}`;
+  context.fillText('PAUSE', viewport.width / 2, 235);
+  context.font = `24px ${viewport.fontFamily}`;
+  context.fillText('操作方法', viewport.width / 2, 311);
+  const choices = state.controlSelectionDevice === 'mouse'
+    ? [{ rect: PAUSE_CONTROL_TOP_RECT, title: 'カーソル操作', method: 'follow' }, { rect: PAUSE_CONTROL_BOTTOM_RECT, title: 'タッチ操作', method: 'point' }]
+    : [{ rect: PAUSE_CONTROL_TOP_RECT, title: 'スワイプ操作', method: 'relative' }, { rect: PAUSE_CONTROL_BOTTOM_RECT, title: 'タッチ操作', method: 'point' }];
+  for (const choice of choices) {
+    const selected = (state.pendingControlMethod ?? state.controlMethod) === choice.method;
+    context.fillStyle = selected ? '#ffe488' : '#d6a83f';
+    context.beginPath();
+    context.roundRect(choice.rect.x, choice.rect.y, choice.rect.width, choice.rect.height, 10);
+    context.fill();
+    context.fillStyle = '#171637';
+    context.fillRect(choice.rect.x + 4, choice.rect.y + 4, choice.rect.width - 8, choice.rect.height - 8);
+    context.fillStyle = selected ? '#ffe488' : '#ffffff';
+    context.font = `25px ${viewport.fontFamily}`;
+    context.fillText(`${selected ? '✓ ' : ''}${choice.title}`, viewport.width / 2, choice.rect.y + choice.rect.height / 2);
+  }
+  context.fillStyle = '#ffffff';
+  context.font = `17px ${viewport.fontFamily}`;
+  context.fillText('画面のほかの場所を押すと再開・反映', viewport.width / 2, 557);
   context.restore();
 }
 
@@ -5553,6 +5596,8 @@ function canControlPaddleWithPointer(phase: GamePhase) {
 }
 
 function getGamePointerCursor(state: GameState, point: { x: number; y: number }) {
+  if (state.paused) return pointIsInsideRect(point, PAUSE_CONTROL_TOP_RECT)
+    || pointIsInsideRect(point, PAUSE_CONTROL_BOTTOM_RECT) ? 'pointer' : 'default';
   if (state.phase === 'ready' || (
     state.phase === 'control-select' &&
     (pointIsInsideRect(point, CONTROL_CHOICE_TOP_RECT) || pointIsInsideRect(point, CONTROL_CHOICE_BOTTOM_RECT))
@@ -5563,36 +5608,6 @@ function getGamePointerCursor(state: GameState, point: { x: number; y: number })
   ) return 'pointer';
   if (state.phase === 'lost' && pointIsInsideRect(point, RETRY_BUTTON_RECT)) return 'pointer';
   return 'default';
-}
-
-function readControlUnlockRecord(now = Date.now()) {
-  try {
-    const stored = window.localStorage.getItem(CONTROL_UNLOCK_STORAGE_KEY);
-    if (!stored) return null;
-    const record = parseSnowBreakoutControlUnlockRecord(JSON.parse(stored), now);
-    if (!record) {
-      window.localStorage.removeItem(CONTROL_UNLOCK_STORAGE_KEY);
-      return null;
-    }
-    return record;
-  } catch {
-    try {
-      window.localStorage.removeItem(CONTROL_UNLOCK_STORAGE_KEY);
-    } catch {
-      // localStorage自体が利用できない場合は削除も行わない。
-    }
-    return null;
-  }
-}
-
-function storeControlUnlockRecord(now = Date.now()) {
-  const record: SnowBreakoutControlUnlockRecord = createSnowBreakoutControlUnlockRecord(now);
-  try {
-    window.localStorage.setItem(CONTROL_UNLOCK_STORAGE_KEY, JSON.stringify(record));
-  } catch {
-    // localStorageが使えない場合も現在のタブでは解放状態を維持する。
-  }
-  return record;
 }
 
 function readPendingRankingResult() {
@@ -5671,7 +5686,8 @@ export function SnowBreakoutGame({
   startFromBoss?: boolean;
   hardMode?: boolean;
 }) {
-  const { firebaseUser, profile, profileLoading, signOut, unlockSnowBreakoutControls } = useFirebaseAuth();
+  const router = useRouter();
+  const { firebaseUser, profile, profileLoading, signOut } = useFirebaseAuth();
   const assetsRef = useRef<GameAssets>({});
   const stateRef = useRef<GameState>(createGameState(logicalWidth, logicalHeight));
   const startModeAppliedRef = useRef(false);
@@ -5680,15 +5696,11 @@ export function SnowBreakoutGame({
   const preparedRunIdRef = useRef<string | null>(null);
   const retryRestoredRef = useRef(false);
   const retryChargingRef = useRef(false);
-  const unlockStoredForRunRef = useRef(false);
-  const accountUnlockSyncRef = useRef(false);
   const retryModalModeRef = useRef<'login' | 'coin-purchase' | null>(null);
   const retryStatusRef = useRef<string | null>(null);
   const [pendingRankingResult, setPendingRankingResult] = useState<PendingGameRankingResult | null>(null);
   const [rankingDialogOpen, setRankingDialogOpen] = useState(false);
   const [pendingRetry, setPendingRetry] = useState<PendingRetryState | null>(null);
-  const [controlsUnlocked, setControlsUnlocked] = useState(false);
-  const [showControlUnlockNotice, setShowControlUnlockNotice] = useState(false);
   const rankingMode = hardMode ? GAME_RANKING_MODES.snowBreakoutHard : GAME_RANKING_MODES.snowBreakoutNormal;
 
   const requestRankingTicket = useCallback(async () => {
@@ -5749,8 +5761,6 @@ export function SnowBreakoutGame({
     setRankingDialogOpen(false);
     retryStatusRef.current = null;
     retryModalModeRef.current = null;
-    unlockStoredForRunRef.current = false;
-    setShowControlUnlockNotice(false);
     try {
       window.sessionStorage.removeItem(PENDING_RANKING_STORAGE_KEY);
       window.sessionStorage.removeItem(PENDING_RETRY_STORAGE_KEY);
@@ -5760,25 +5770,17 @@ export function SnowBreakoutGame({
     void requestRankingTicket();
   }, [hardMode, logicalHeight, logicalWidth, requestRankingTicket]);
 
-  const storeControlUnlockForClear = useCallback(() => {
-    if (unlockStoredForRunRef.current) return;
-    unlockStoredForRunRef.current = true;
-    const existing = readControlUnlockRecord();
-    const accountUnlocked = profile?.snowBreakoutControlsUnlockedAt !== undefined;
-    storeControlUnlockRecord();
-    if (firebaseUser && !accountUnlocked && !accountUnlockSyncRef.current) {
-      accountUnlockSyncRef.current = true;
-      void unlockSnowBreakoutControls()
-        .catch(() => {
-          // 通信失敗時は30日間の端末保存を残し、次回読み込みまたはログイン時に再同期する。
-        })
-        .finally(() => {
-          accountUnlockSyncRef.current = false;
-        });
+  const returnToGameDetail = useCallback(() => {
+    try {
+      window.sessionStorage.removeItem(PENDING_RANKING_STORAGE_KEY);
+      window.sessionStorage.removeItem(PENDING_RETRY_STORAGE_KEY);
+    } catch {
+      // 保存を利用できない環境でも画面遷移は続ける。
     }
-    setControlsUnlocked(true);
-    setShowControlUnlockNotice(existing === null && !accountUnlocked);
-  }, [firebaseUser, profile?.snowBreakoutControlsUnlockedAt, unlockSnowBreakoutControls]);
+    setPendingRankingResult(null);
+    setRankingDialogOpen(false);
+    router.replace('/games/snow-breakout');
+  }, [router]);
 
   const recordPointerSample = useCallback((point: { x: number; y: number }) => {
     const state = stateRef.current;
@@ -5804,9 +5806,16 @@ export function SnowBreakoutGame({
       }
       return;
     }
+    let retryId: string;
+    try {
+      retryId = createSnowBreakoutRetryId(window.crypto);
+    } catch {
+      retryStatusRef.current = 'リトライIDを生成できませんでした';
+      return;
+    }
     const retry: PendingRetryState = {
       version: 1,
-      retryId: window.crypto.randomUUID(),
+      retryId,
       gameState: state,
       ticket: ticketRef.current,
       pointerSamples: pointerSamplesRef.current,
@@ -5819,33 +5828,6 @@ export function SnowBreakoutGame({
     retryStatusRef.current = 'コインを確認しています…';
     setPendingRetry(retry);
   }, [pendingRetry]);
-
-  useEffect(() => {
-    const record = readControlUnlockRecord();
-    setControlsUnlocked(record !== null);
-  }, []);
-
-  useEffect(() => {
-    if (profile?.snowBreakoutControlsUnlockedAt) setControlsUnlocked(true);
-  }, [profile?.snowBreakoutControlsUnlockedAt]);
-
-  useEffect(() => {
-    if (
-      !firebaseUser ||
-      !profile ||
-      profile.snowBreakoutControlsUnlockedAt ||
-      !readControlUnlockRecord() ||
-      accountUnlockSyncRef.current
-    ) return;
-    accountUnlockSyncRef.current = true;
-    void unlockSnowBreakoutControls()
-      .catch(() => {
-        // ローカル解放は保持し、次回読み込みまたはログイン時に再同期する。
-      })
-      .finally(() => {
-        accountUnlockSyncRef.current = false;
-      });
-  }, [firebaseUser, profile, unlockSnowBreakoutControls]);
 
   useEffect(() => {
     const retry = readPendingRetryState();
@@ -6010,17 +5992,13 @@ export function SnowBreakoutGame({
       assetsRef.current,
       retryStatusRef.current,
       firebaseUser && profile ? profile.coins : null,
-      showControlUnlockNotice,
     );
     drawDialogue(context, state, viewport, visualFrameTime);
     drawPauseOverlay(context, state, viewport);
     if (state.phase === 'won' && !state.debugRun && preparedRunIdRef.current !== ticketRef.current?.runId) {
       window.setTimeout(() => saveCompletedRankingResult(state), 0);
     }
-    if (state.phase === 'won' && !unlockStoredForRunRef.current) {
-      window.setTimeout(storeControlUnlockForClear, 0);
-    }
-  }, [firebaseUser, profile, saveCompletedRankingResult, showControlUnlockNotice, storeControlUnlockForClear]);
+  }, [firebaseUser, profile, saveCompletedRankingResult]);
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
@@ -6033,9 +6011,7 @@ export function SnowBreakoutGame({
       const choseTop = pointIsInsideRect(point, CONTROL_CHOICE_TOP_RECT);
       const choseBottom = pointIsInsideRect(point, CONTROL_CHOICE_BOTTOM_RECT);
       if (!choseTop && !choseBottom) return;
-      state.controlMethod = choseTop
-        ? state.controlSelectionDevice === 'mouse' ? 'follow' : 'relative'
-        : 'point';
+      state.controlMethod = getSnowBreakoutControlMethod(state.controlSelectionDevice, choseTop ? 'top' : 'bottom');
       state.mouseTargetX = null;
       state.mouseTargetY = null;
       state.lastTouchX = null;
@@ -6062,18 +6038,29 @@ export function SnowBreakoutGame({
         return;
       }
       if (pointIsInsideRect(point, SKIP_RANKING_BUTTON_RECT)) {
-        resetToInitialState();
+        returnToGameDetail();
         event.preventDefault();
       }
       return;
     }
 
     if (state.paused) {
+      const choseTop = pointIsInsideRect(point, PAUSE_CONTROL_TOP_RECT);
+      const choseBottom = pointIsInsideRect(point, PAUSE_CONTROL_BOTTOM_RECT);
+      if (choseTop || choseBottom) {
+        state.pendingControlMethod = getSnowBreakoutControlMethod(state.controlSelectionDevice, choseTop ? 'top' : 'bottom');
+        event.preventDefault();
+        return;
+      }
+      state.controlMethod = state.pendingControlMethod ?? state.controlMethod;
+      state.pendingControlMethod = null;
       state.totalPausedDuration += browserFrameTime - state.pauseStartedAt;
       state.paused = false;
       state.pauseStartedAt = 0;
       state.lastTouchX = null;
       state.lastTouchY = null;
+      state.mouseTargetX = state.controlMethod === 'follow' && event.pointerType === 'mouse' ? point.x : null;
+      state.mouseTargetY = state.controlMethod === 'follow' && event.pointerType === 'mouse' ? point.y : null;
       event.preventDefault();
       return;
     }
@@ -6088,6 +6075,7 @@ export function SnowBreakoutGame({
       state.phase !== 'lost'
     ) {
       state.paused = true;
+      state.pendingControlMethod = state.controlMethod;
       state.pauseStartedAt = browserFrameTime;
       state.activePointerId = null;
       state.lastTouchX = null;
@@ -6116,16 +6104,12 @@ export function SnowBreakoutGame({
       return;
     }
     if (state.phase === 'ready') {
-      if (controlsUnlocked) {
-        state.phase = 'control-select';
-        state.controlSelectionDevice = getControlSelectionDevice(event.pointerType);
-        state.mouseTargetX = null;
-        state.mouseTargetY = null;
-        event.preventDefault();
-        return;
-      }
-      state.controlMethod = getControlSelectionDevice(event.pointerType) === 'mouse' ? 'follow' : 'relative';
-      startSelectedGameMode(state, frameTime);
+      state.phase = 'control-select';
+      state.controlSelectionDevice = getControlSelectionDevice(event.pointerType);
+      state.mouseTargetX = null;
+      state.mouseTargetY = null;
+      event.preventDefault();
+      return;
     }
     recordPointerSample(point);
     if (event.pointerType === 'mouse' && state.controlMethod === 'follow') {
@@ -6145,11 +6129,10 @@ export function SnowBreakoutGame({
     }
     event.currentTarget.setPointerCapture(event.pointerId);
     event.preventDefault();
-  }, [controlsUnlocked, logicalHeight, logicalWidth, pendingRankingResult, preparePaidRetry, recordPointerSample, resetToInitialState, saveCompletedRankingResult]);
+  }, [logicalHeight, logicalWidth, pendingRankingResult, preparePaidRetry, recordPointerSample, resetToInitialState, returnToGameDetail, saveCompletedRankingResult]);
 
   const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     const state = stateRef.current;
-    if (state.paused) return;
     const isMouse = event.pointerType === 'mouse';
     if (isMouse && !state.mouseInside) return;
     if (!isMouse && state.activePointerId !== event.pointerId) return;
@@ -6157,6 +6140,7 @@ export function SnowBreakoutGame({
     const point = getPointerPosition(event, logicalWidth, logicalHeight);
     if (!point) return;
     if (isMouse) event.currentTarget.style.cursor = getGamePointerCursor(state, point);
+    if (state.paused) return;
     if (!canControlPaddleWithPointer(state.phase)) return;
     recordPointerSample(point);
     if (isMouse && state.controlMethod === 'follow') {
@@ -6196,13 +6180,13 @@ export function SnowBreakoutGame({
 
   const handlePointerEnter = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (event.pointerType !== 'mouse') return;
-    if (stateRef.current.paused) return;
     const point = getPointerPosition(event, logicalWidth, logicalHeight);
     if (!point) return;
     stateRef.current.mouseInside = true;
     stateRef.current.mouseTargetX = point.x;
     stateRef.current.mouseTargetY = point.y;
     event.currentTarget.style.cursor = getGamePointerCursor(stateRef.current, point);
+    if (stateRef.current.paused) return;
     if (!canControlPaddleWithPointer(stateRef.current.phase)) return;
     if (stateRef.current.controlMethod !== 'follow') {
       stateRef.current.mouseTargetX = null;
@@ -6238,7 +6222,7 @@ export function SnowBreakoutGame({
         <FixedGameCanvas
           logicalWidth={logicalWidth}
           logicalHeight={logicalHeight}
-          ariaLabel="サンタ・クレースの挑戦。クリア後はスマートフォンでスワイプ操作とタッチ操作、PCでカーソル操作とタッチ操作を選べます。"
+          ariaLabel="サンタ・クレースの挑戦。開始時からスマートフォンでスワイプ操作とタッチ操作、PCでカーソル操作とタッチ操作を選べます。"
           render={render}
           continuous
         />
@@ -6254,7 +6238,7 @@ export function SnowBreakoutGame({
               // 登録は完了しているため、ストレージ削除の失敗だけは画面に出さない。
             }
           }}
-          onClose={pendingRankingResult ? resetToInitialState : () => setRankingDialogOpen(false)}
+          onClose={pendingRankingResult ? returnToGameDetail : () => setRankingDialogOpen(false)}
         />
       ) : null}
     </>

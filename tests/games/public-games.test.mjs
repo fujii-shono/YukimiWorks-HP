@@ -88,6 +88,13 @@ test('ハード上方つららは低速中も画像上端を画面外に保ち�
   assert.doesNotMatch(snowBreakoutSource, /HARD_CENTER_LASER_VISIBLE_DURATION/);
 });
 
+test('ハードのHP15%以下でも流れるブロックを起動・更新する', () => {
+  assert.match(snowBreakoutSource, /state\.bossPhase === 3 &&\s*shouldStartBossDesperation/);
+  assert.match(snowBreakoutSource, /updateBossDesperationBlocks\(state, viewport\.width, frameTime, deltaTime\)/);
+  assert.doesNotMatch(snowBreakoutSource, /!state\.hardMode && state\.bossPhase === 3 &&\s*shouldStartBossDesperation/);
+  assert.doesNotMatch(snowBreakoutSource, /if \(!state\.hardMode\) updateBossDesperationBlocks/);
+});
+
 test('クリア後の登録完了・登録しないはゲーム紹介画面へ戻る', () => {
   assert.match(snowBreakoutSource, /router\.replace\('\/games\/snow-breakout'\)/);
   assert.match(snowBreakoutSource, /pointIsInsideRect\(point, SKIP_RANKING_BUTTON_RECT\)[\s\S]*?returnToGameDetail\(\)/);

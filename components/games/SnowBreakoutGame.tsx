@@ -44,6 +44,7 @@ import {
   getBossIcicleVolleyVelocities,
   getBossNotePosition,
   getBossNoteSpawnInterval,
+  canBossEmitNote,
   getClearScreenFadeAlpha,
   getCountdownFadeAlpha,
   forceUpwardPaddleReturnY,
@@ -2621,7 +2622,7 @@ function damageBoss(state: GameState, damage: number, frameTime: number) {
     return;
   }
   if (
-    !state.hardMode && state.bossPhase === 3 &&
+    state.bossPhase === 3 &&
     shouldStartBossDesperation(state.bossHp, state.bossDesperationActiveAt > 0)
   ) {
     state.bossMessage = '負けそう〜！';
@@ -3472,7 +3473,7 @@ function updateBossPhase(
   }
   if (state.phase !== 'boss-playing') return;
 
-  if (!state.hardMode) updateBossDesperationBlocks(state, viewport.width, frameTime, deltaTime);
+  updateBossDesperationBlocks(state, viewport.width, frameTime, deltaTime);
 
   let holdingHeartBall = false;
   if (state.bossBallTakeActiveAt > 0) {
@@ -3638,7 +3639,7 @@ function updateBossPhase(
     });
     state.bossNextIcicleAt = frameTime + BOSS_FALLING_ICICLE_INTERVAL;
   }
-  if (bossSkillActive && (state.bossSkill === 'music' || (state.hardMode && (state.bossSkill === 'music-present' || (state.bossPhase === 3 && state.bossSkill === 'dance'))))
+  if (bossSkillActive && canBossEmitNote(state.hardMode, state.bossPhase, state.bossSkill)
     && (state.bossSkill !== 'music-present' || state.bossPresentFadeStartedAt === 0)
     && frameTime >= state.bossNextNoteAt) {
     const boss = getCharacterRect(state, frameTime);

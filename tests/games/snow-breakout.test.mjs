@@ -41,6 +41,7 @@ import {
   getCountdownFadeAlpha,
   getBossNotePosition,
   getBossNoteSpawnInterval,
+  canBossEmitNote,
   BOSS_NOTE_SPEED_MULTIPLIER,
   createSnowBreakoutRetryId,
   getNextBossSkill,
@@ -336,6 +337,13 @@ test('通常・ハードの音符は発射間隔を広げ、共通の軌道を�
   assert.equal(getBossNoteSpawnInterval(true), 1_400);
   assert.equal(BOSS_NOTE_SPEED_MULTIPLIER, 0.85);
   assert.equal(getBossNotePosition(270, 150, Math.PI / 2, true, 1_000).radius, 230 * BOSS_NOTE_SPEED_MULTIPLIER);
+  assert.equal(canBossEmitNote(false, 2, 'music'), true);
+  assert.equal(canBossEmitNote(false, 3, 'music'), true);
+  assert.equal(canBossEmitNote(true, 1, 'music'), true);
+  assert.equal(canBossEmitNote(true, 3, 'music-present'), true);
+  assert.equal(canBossEmitNote(true, 3, 'dance'), true);
+  assert.equal(canBossEmitNote(false, 3, 'dance'), false);
+  assert.equal(canBossEmitNote(true, 3, 'laser'), false);
 });
 
 test('ボスの行動はフェーズごとに指定順で進む', () => {

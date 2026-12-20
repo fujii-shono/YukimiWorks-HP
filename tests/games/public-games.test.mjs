@@ -95,6 +95,14 @@ test('ハードのHP15%以下でも流れるブロックを起動・更新する
   assert.doesNotMatch(snowBreakoutSource, /if \(!state\.hardMode\) updateBossDesperationBlocks/);
 });
 
+test('ボスの魔法弾と雪結晶を別タイマーで発射し、ハートボール返球は上向きにする', () => {
+  assert.match(snowBreakoutSource, /bossNextMagicAt: number/);
+  assert.match(snowBreakoutSource, /bossNextSnowflakeAt: number/);
+  assert.match(snowBreakoutSource, /if \(magicDue\) state\.bossNextMagicAt = frameTime \+ BOSS_MAGIC_VOLLEY_INTERVAL/);
+  assert.match(snowBreakoutSource, /else state\.bossNextSnowflakeAt = frameTime \+ BOSS_SNOWFLAKE_INTERVAL/);
+  assert.match(snowBreakoutSource, /ball\.velocityY = forceUpwardPaddleReturnY\(reflectedVelocity\.y, true\)/);
+});
+
 test('クリア後の登録完了・登録しないはゲーム紹介画面へ戻る', () => {
   assert.match(snowBreakoutSource, /router\.replace\('\/games\/snow-breakout'\)/);
   assert.match(snowBreakoutSource, /pointIsInsideRect\(point, SKIP_RANKING_BUTTON_RECT\)[\s\S]*?returnToGameDetail\(\)/);

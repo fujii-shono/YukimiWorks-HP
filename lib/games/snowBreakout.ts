@@ -621,19 +621,15 @@ export function getAimedSnowflakeVelocity(deltaX: number, deltaY: number, speed 
   return { x: deltaX * scale, y: downwardY * scale };
 }
 
-export function getNextBossRangedShot(current: 'magic' | 'snowflake') {
-  return current === 'magic' ? 'snowflake' as const : 'magic' as const;
+export const BOSS_MAGIC_VOLLEY_INTERVAL = 2_400;
+export const BOSS_SNOWFLAKE_INTERVAL = 7_200;
+
+export function getBossRangedAttackStartTimes(activeAt: number) {
+  return { magicAt: activeAt + 900, snowflakeAt: activeAt + 4_500 };
 }
 
-export function getBossRangedShotKind(
-  hardMode: boolean,
-  phase: 0 | 1 | 2 | 3,
-  skill: string,
-  nextShot: 'magic' | 'snowflake',
-) {
-  if (!hardMode && skill === 'snow') return nextShot;
-  if (!hardMode && phase === 1) return nextShot;
-  return 'magic' as const;
+export function canBossFireSnowflake(hardMode: boolean, phase: 0 | 1 | 2 | 3, skill: string) {
+  return !hardMode && ((phase === 1 && skill === 'none') || skill === 'snow');
 }
 
 export type SnowBreakoutControlMethod = 'relative' | 'follow' | 'point';

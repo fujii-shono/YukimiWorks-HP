@@ -66,8 +66,10 @@ import {
   canBossUseIcicleDuringSkill,
   canAwardSnowBreakoutScore,
   getAimedSnowflakeVelocity,
-  getNextBossRangedShot,
-  getBossRangedShotKind,
+  BOSS_MAGIC_VOLLEY_INTERVAL,
+  BOSS_SNOWFLAKE_INTERVAL,
+  getBossRangedAttackStartTimes,
+  canBossFireSnowflake,
   getSnowBreakoutControlMethod,
   createSnowBreakoutRetryId,
   shouldApplyBossLaunchedBallCollision,
@@ -188,8 +190,6 @@ const BOSS_HP_FILL_DURATION = 2_000;
 const BOSS_BARRIER_HEIGHT = 34;
 const BOSS_PRESENT_DURATION = 12_000;
 const BOSS_SKILL_DURATION = 12_000;
-const BOSS_RANGED_ATTACK_INTERVAL = 3_600;
-const BOSS_RANGED_ATTACK_START_DELAY = 900;
 const BOSS_PRESENT_FADE_DURATION = 500;
 const BOSS_ATTACK_FADE_IN_DURATION = 500;
 const BOSS_ACTION_DELAY = 650;
@@ -559,8 +559,8 @@ type GameState = {
   bossHitFlashUntil: number;
   bossBarrierActive: boolean;
   bossBarrierSpawnedAt: number;
-  bossNextRangedAt: number;
-  bossNextShot: 'magic' | 'snowflake';
+  bossNextMagicAt: number;
+  bossNextSnowflakeAt: number;
   bossNextIcicleAt: number;
   bossSkill: 'none' | 'wait' | 'present' | 'snow' | 'music' | 'dance' | 'heavy-present' | 'icicle-volley' | 'falling-icicle' | 'barrier-break' | 'laser' | 'laser-flank' | 'anger-cross' | 'anger-center' | 'music-present' | 'icicle-snow';
   bossSkillStartedAt: number;
@@ -739,8 +739,8 @@ function createGameState(width: number, height: number, frameTime = 0): GameStat
     bossHitFlashUntil: 0,
     bossBarrierActive: false,
     bossBarrierSpawnedAt: 0,
-    bossNextRangedAt: 0,
-    bossNextShot: 'magic',
+    bossNextMagicAt: 0,
+    bossNextSnowflakeAt: 0,
     bossNextIcicleAt: 0,
     bossSkill: 'none',
     bossSkillStartedAt: 0,
@@ -2321,12 +2321,17 @@ function startBossIntro(state: GameState, frameTime: number) {
   attachHeartBallToPaddle(state);
 }
 
+function scheduleBossRangedAttacks(state: GameState, activeAt: number) {
+  const { magicAt, snowflakeAt } = getBossRangedAttackStartTimes(activeAt);
+  state.bossNextMagicAt = magicAt;
+  state.bossNextSnowflakeAt = snowflakeAt;
+}
+
 function startBossPlaying(state: GameState, frameTime: number) {
   state.phase = 'boss-playing';
   state.bossPhase = 1;
   state.bossPhaseStartedAt = frameTime;
-  state.bossNextRangedAt = frameTime + BOSS_RANGED_ATTACK_START_DELAY;
-  state.bossNextShot = 'magic';
+  scheduleBossRangedAttacks(state, frameTime);
   state.bossNextIcicleAt = state.hardMode ? frameTime : frameTime + 4_500;
   state.bossMessage = null;
   clearBossOwnedBall(state);
@@ -2491,7 +2496,7 @@ function startBossPhaseOpening(state: GameState, phase: 2 | 3, frameTime: number
     state.bossNextPresentAt = state.bossSkillActiveAt;
     state.bossPresentCount = 0;
     state.bossLaserStep = 0;
-    state.bossNextRangedAt = state.bossSkillActiveAt + BOSS_RANGED_ATTACK_START_DELAY;
+    scheduleBossRangedAttacks(state, state.bossSkillActiveAt);
     return;
   }
   if (phase === 2) {
@@ -2501,7 +2506,7 @@ function startBossPhaseOpening(state: GameState, phase: 2 | 3, frameTime: number
     fadeOutCombatants(state, frameTime);
     state.bossSkillActiveAt = frameTime + BOSS_MESSAGE_DURATION + BOSS_ACTION_DELAY;
     state.bossSkillStartedAt = state.bossSkillActiveAt;
-    state.bossNextRangedAt = state.bossSkillActiveAt + BOSS_RANGED_ATTACK_START_DELAY;
+    scheduleBossRangedAttacks(state, state.bossSkillActiveAt);
     return;
   }
 
@@ -2511,7 +2516,7 @@ function startBossPhaseOpening(state: GameState, phase: 2 | 3, frameTime: number
   state.bossSkillActiveAt = frameTime;
   state.bossSkillStartedAt = frameTime;
   state.bossPhaseThreeOpeningStage = 1;
-  state.bossNextRangedAt = frameTime + BOSS_RANGED_ATTACK_START_DELAY;
+  scheduleBossRangedAttacks(state, frameTime);
   state.bossNextIcicleAt = frameTime;
 }
 
@@ -2579,7 +2584,8 @@ function enterBossPhase(state: GameState, phase: 2 | 3, frameTime: number) {
     state.bossMessage = state.hardMode ? 'もう負けないよ！' : 'もう隙間は通さないよ！';
     state.bossMessageUntil = frameTime + BOSS_MESSAGE_DURATION;
   }
-  state.bossNextRangedAt = 0;
+  state.bossNextMagicAt = 0;
+  state.bossNextSnowflakeAt = 0;
   state.bossNextIcicleAt = frameTime + 6_000;
 }
 
@@ -3230,7 +3236,7 @@ function startNextBossSkill(state: GameState, frameTime: number) {
       ? BOSS_MESSAGE_DURATION + BOSS_ACTION_DELAY
       : state.bossPhase === 1 && previousSkill === 'none' ? 0 : BOSS_ACTION_DELAY);
     state.bossSkillStartedAt = state.bossSkillActiveAt;
-    state.bossNextRangedAt = state.bossSkillActiveAt + BOSS_RANGED_ATTACK_START_DELAY;
+    scheduleBossRangedAttacks(state, state.bossSkillActiveAt);
     state.bossNextIcicleAt = state.bossSkillActiveAt;
     state.bossNextNoteAt = state.bossSkillActiveAt + (state.bossPhase === 3 && state.bossSkill === 'dance'
       ? BOSS_DANCE_WAVE_DURATION : 0);
@@ -3279,8 +3285,7 @@ function startNextBossSkill(state: GameState, frameTime: number) {
           : null;
   state.bossSkillActiveAt = frameTime + (state.bossMessage ? BOSS_MESSAGE_DURATION + BOSS_ACTION_DELAY : BOSS_ACTION_DELAY);
   state.bossSkillStartedAt = state.bossSkillActiveAt;
-  if (state.bossSkill === 'snow') state.bossNextShot = 'magic';
-  state.bossNextRangedAt = state.bossSkillActiveAt + BOSS_RANGED_ATTACK_START_DELAY;
+  scheduleBossRangedAttacks(state, state.bossSkillActiveAt);
   state.bossMessageUntil = state.bossMessage ? frameTime + BOSS_MESSAGE_DURATION : 0;
   state.bossNextNoteAt = state.bossSkillActiveAt;
   if (previousSkill === 'dance' && state.bossSkill !== 'dance') {
@@ -3378,7 +3383,8 @@ function updateBossPhase(
     state.bossPhaseStartedAt += pause;
     state.bossSkillStartedAt += pause;
     state.bossSkillActiveAt += pause;
-    if (state.bossNextRangedAt > 0) state.bossNextRangedAt += pause;
+    if (state.bossNextMagicAt > 0) state.bossNextMagicAt += pause;
+    if (state.bossNextSnowflakeAt > 0) state.bossNextSnowflakeAt += pause;
     state.bossNextIcicleAt += pause;
     state.bossNextNoteAt += pause;
     if (state.bossBallTakeActiveAt > 0) state.bossBallTakeActiveAt += pause;
@@ -3504,7 +3510,7 @@ function updateBossPhase(
       scheduleBossBallTake(state, frameTime, 0, SNOW_BREAKOUT_BASE_BALL_SPEED, ballReturnAt);
       state.bossSkillActiveAt = laserStartAt;
       state.bossSkillStartedAt = state.bossSkillActiveAt;
-      state.bossNextRangedAt = state.bossSkillActiveAt + BOSS_RANGED_ATTACK_START_DELAY;
+      scheduleBossRangedAttacks(state, state.bossSkillActiveAt);
     } else {
     state.bossAttackFadeStartedAt = frameTime;
     state.bossAttackFadeUntil = frameTime + BOSS_PRESENT_FADE_DURATION;
@@ -3677,9 +3683,12 @@ function updateBossPhase(
       && note.y < viewport.height + 120;
   });
 
+  const magicDue = state.bossNextMagicAt > 0 && frameTime >= state.bossNextMagicAt;
+  const snowflakeDue = state.bossNextSnowflakeAt > 0
+    && frameTime >= state.bossNextSnowflakeAt
+    && canBossFireSnowflake(state.hardMode, state.bossPhase, state.bossSkill);
   if (
-    state.bossNextRangedAt > 0
-    && frameTime >= state.bossNextRangedAt
+    (magicDue || snowflakeDue)
     && state.bossPresentFadeStartedAt === 0
     && canBossFireRangedAttack(
       state.bossPhase,
@@ -3695,12 +3704,7 @@ function updateBossPhase(
     const y = boss.y + boss.height * 0.72;
     const targetX = state.paddleX + PADDLE_WIDTH / 2;
     const targetY = state.paddleY + PADDLE_HEIGHT / 2;
-    const shot = getBossRangedShotKind(
-      state.hardMode,
-      state.bossPhase,
-      state.bossSkill,
-      state.bossNextShot,
-    );
+    const shot = magicDue ? 'magic' : 'snowflake';
     const velocities = shot === 'snowflake'
       ? [getAimedSnowflakeVelocity(targetX - x, targetY - y)]
       : getBossMagicVolleyVelocities(targetX - x, targetY - y);
@@ -3717,10 +3721,8 @@ function updateBossPhase(
         bossContactDamageUntil: 0,
       });
     }
-    if (!state.hardMode && (state.bossPhase === 1 || state.bossSkill === 'snow')) {
-      state.bossNextShot = getNextBossRangedShot(state.bossNextShot);
-    }
-    state.bossNextRangedAt = frameTime + BOSS_RANGED_ATTACK_INTERVAL;
+    if (magicDue) state.bossNextMagicAt = frameTime + BOSS_MAGIC_VOLLEY_INTERVAL;
+    else state.bossNextSnowflakeAt = frameTime + BOSS_SNOWFLAKE_INTERVAL;
   }
 
   const hasGap = state.blocks.some((block) => !block.alive);
@@ -3874,12 +3876,7 @@ function updateBall(state: GameState, viewport: GameCanvasViewport, frameTime: n
       ball.x += paddleCollision.normalX * (paddleCollision.penetration + 0.5);
       ball.y += paddleCollision.normalY * (paddleCollision.penetration + 0.5);
       ball.velocityX = reflectedVelocity.x;
-      ball.velocityY = forceUpwardPaddleReturnY(
-        reflectedVelocity.y,
-        state.bossSkill === 'dance' &&
-          frameTime >= state.paddleRotationStartedAt &&
-          frameTime < state.paddleRotationUntil,
-      );
+      ball.velocityY = forceUpwardPaddleReturnY(reflectedVelocity.y, true);
       if (wasBossLaunched) {
         normalizeBallSpeed(
           ball,
@@ -5834,6 +5831,14 @@ export function SnowBreakoutGame({
     const retry = readPendingRetryState();
     if (retry && (retry.gameState.hardMode === true) === hardMode && retry.gameState.debugRun === startFromBoss) {
       const frameTime = performance.now();
+      if (!Number.isFinite(retry.gameState.bossNextMagicAt)) {
+        const previousNextAt = (retry.gameState as GameState & { bossNextRangedAt?: number }).bossNextRangedAt;
+        retry.gameState.bossNextMagicAt = typeof previousNextAt === 'number' ? previousNextAt : 0;
+      }
+      if (!Number.isFinite(retry.gameState.bossNextSnowflakeAt)) {
+        retry.gameState.bossNextSnowflakeAt = retry.gameState.bossNextMagicAt > 0
+          ? retry.gameState.bossNextMagicAt + BOSS_SNOWFLAKE_INTERVAL / 2 : 0;
+      }
       if (!['relative', 'follow', 'point'].includes(retry.gameState.controlMethod)) {
         retry.gameState.controlMethod = 'relative';
       }

@@ -77,7 +77,10 @@ import {
   getTutorialOneDialogue,
   getTutorialTwoShotVelocities,
   getBossMagicVolleyVelocities,
-  getBossRangedShotKind,
+  BOSS_MAGIC_VOLLEY_INTERVAL,
+  BOSS_SNOWFLAKE_INTERVAL,
+  getBossRangedAttackStartTimes,
+  canBossFireSnowflake,
   canBossFireRangedAttack,
   getTutorialCompleteSnowSpeedMultiplier,
   getTutorialPresentLaunchVelocity,
@@ -116,7 +119,6 @@ import {
   getBossPhaseThreeOpeningStep,
   getFloatingBallTakePosition,
   getAimedSnowflakeVelocity,
-  getNextBossRangedShot,
   getSnowBreakoutControlMethod,
   getSnowBreakoutDamage,
   getSnowBreakoutEnemyDefeatScore,
@@ -410,6 +412,22 @@ test('踊り中のバー反射は弾を下向きに返さない', () => {
   assert.equal(forceUpwardPaddleReturnY(240, false), 240);
 });
 
+test('バー側面でボールが下向きに反射した場合は同じ角度で上へ返す', () => {
+  const reflected = resolvePaddleReturnVelocity({
+    ballVelocityX: 360,
+    ballVelocityY: 150,
+    paddleVelocityX: 0,
+    paddleVelocityY: 0,
+    normalX: -1,
+    normalY: 0,
+    centerHit: false,
+  });
+  assert.ok(reflected);
+  assert.ok(reflected.y > 0);
+  assert.equal(forceUpwardPaddleReturnY(reflected.y, true), -reflected.y);
+  assert.equal(reflected.x, -360);
+});
+
 test('つららはプレゼント・粉雪・音符・踊り攻撃と併用しない', () => {
   assert.equal(canBossUseIcicleDuringSkill('present'), false);
   assert.equal(canBossUseIcicleDuringSkill('heavy-present'), false);
@@ -658,24 +676,25 @@ test('撃破後の傾きは最後の台詞の前に滑らかに戻る', () => {
   assert.equal(getBossDefeatReturnTiltRadians(800, 800, maximum), 0);
 });
 
-test('通常フェーズ1の魔法弾と雪結晶は交互で、雪結晶は1発だけバーへ向かう', () => {
-  assert.equal(getBossRangedShotKind(false, 1, 'none', 'magic'), 'magic');
-  assert.equal(getBossRangedShotKind(false, 1, 'none', 'snowflake'), 'snowflake');
-  assert.equal(getNextBossRangedShot('magic'), 'snowflake');
-  assert.equal(getNextBossRangedShot('snowflake'), 'magic');
+test('ボスの魔法弾と雪結晶は独立した周期で始まり、雪結晶は1発だけバーへ向かう', () => {
+  const { magicAt, snowflakeAt } = getBossRangedAttackStartTimes(1_000);
+  assert.equal(magicAt, 1_900);
+  assert.equal(snowflakeAt, 5_500);
+  assert.equal(BOSS_MAGIC_VOLLEY_INTERVAL, 2_400);
+  assert.equal(BOSS_SNOWFLAKE_INTERVAL, 7_200);
+  assert.equal((snowflakeAt - magicAt) % BOSS_MAGIC_VOLLEY_INTERVAL, BOSS_MAGIC_VOLLEY_INTERVAL / 2);
   const velocity = getAimedSnowflakeVelocity(100, 200);
   assert.ok(velocity.x > 0 && velocity.y > 0);
   assert.ok(Math.abs(Math.hypot(velocity.x, velocity.y) - 190) < 0.001);
 });
 
-test('通常モードの粉雪単体中は魔法弾と雪結晶を交互に出し、他の技とハードは魔法弾を維持する', () => {
-  assert.equal(getBossRangedShotKind(false, 2, 'snow', 'magic'), 'magic');
-  assert.equal(getBossRangedShotKind(false, 2, 'snow', 'snowflake'), 'snowflake');
-  assert.equal(getBossRangedShotKind(false, 3, 'snow', 'magic'), 'magic');
-  assert.equal(getBossRangedShotKind(false, 3, 'snow', 'snowflake'), 'snowflake');
-  assert.equal(getBossRangedShotKind(false, 2, 'music', 'magic'), 'magic');
-  assert.equal(getBossRangedShotKind(true, 2, 'snow', 'magic'), 'magic');
-  assert.equal(getBossRangedShotKind(true, 3, 'icicle-snow', 'magic'), 'magic');
+test('通常フェーズ1と粉雪単体だけが雪結晶の独立発射を使う', () => {
+  assert.equal(canBossFireSnowflake(false, 1, 'none'), true);
+  assert.equal(canBossFireSnowflake(false, 2, 'snow'), true);
+  assert.equal(canBossFireSnowflake(false, 3, 'snow'), true);
+  assert.equal(canBossFireSnowflake(false, 2, 'music'), false);
+  assert.equal(canBossFireSnowflake(true, 2, 'snow'), false);
+  assert.equal(canBossFireSnowflake(true, 3, 'icicle-snow'), false);
 });
 
 test('操作方法は端末と上下の選択肢で決まる', () => {

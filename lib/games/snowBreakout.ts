@@ -221,10 +221,7 @@ export function getBossNotePosition(
 }
 
 export const BOSS_NOTE_SPEED_MULTIPLIER = 0.85;
-
-export function getBossNoteSpawnInterval(hardMode: boolean) {
-  return hardMode ? 1_400 : 700;
-}
+export const BOSS_NOTE_SPAWN_INTERVAL = 1_400;
 
 export function canBossEmitNote(hardMode: boolean, phase: 0 | 1 | 2 | 3, skill: string) {
   return skill === 'music' || (hardMode && (skill === 'music-present' || (phase === 3 && skill === 'dance')));

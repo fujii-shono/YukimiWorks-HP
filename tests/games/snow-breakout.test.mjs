@@ -40,7 +40,7 @@ import {
   getClearScreenFadeAlpha,
   getCountdownFadeAlpha,
   getBossNotePosition,
-  getBossNoteSpawnInterval,
+  BOSS_NOTE_SPAWN_INTERVAL,
   canBossEmitNote,
   BOSS_NOTE_SPEED_MULTIPLIER,
   createSnowBreakoutRetryId,
@@ -332,9 +332,8 @@ test('音符はボスから下向きへ進みつつ左右に大きく湾曲す�
   assert.ok(curvedLeft.x > 270);
 });
 
-test('通常・ハードの音符は発射間隔を広げ、共通の軌道を少し遅くする', () => {
-  assert.equal(getBossNoteSpawnInterval(false), 700);
-  assert.equal(getBossNoteSpawnInterval(true), 1_400);
+test('通常・ハードの音符は同じ発射間隔と軌道速度を使う', () => {
+  assert.equal(BOSS_NOTE_SPAWN_INTERVAL, 1_400);
   assert.equal(BOSS_NOTE_SPEED_MULTIPLIER, 0.85);
   assert.equal(getBossNotePosition(270, 150, Math.PI / 2, true, 1_000).radius, 230 * BOSS_NOTE_SPEED_MULTIPLIER);
   assert.equal(canBossEmitNote(false, 2, 'music'), true);

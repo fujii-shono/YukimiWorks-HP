@@ -43,7 +43,7 @@ import {
   getBossDanceRotation,
   getBossIcicleVolleyVelocities,
   getBossNotePosition,
-  getBossNoteSpawnInterval,
+  BOSS_NOTE_SPAWN_INTERVAL,
   canBossEmitNote,
   getClearScreenFadeAlpha,
   getCountdownFadeAlpha,
@@ -3650,7 +3650,7 @@ function updateBossPhase(
       clockwise: Math.random() < 0.5,
       spawnedAt: frameTime,
     });
-    state.bossNextNoteAt = frameTime + getBossNoteSpawnInterval(state.hardMode);
+    state.bossNextNoteAt = frameTime + BOSS_NOTE_SPAWN_INTERVAL;
   }
   state.bossNotes = state.bossNotes.filter((note) => {
     const age = (frameTime - note.spawnedAt) / 1_000;

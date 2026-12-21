@@ -91,7 +91,7 @@ export function AdminMessageManager({ basePath = '/circle/admin' }: { basePath?:
 
   useEffect(() => {
     if (loading || profileLoading || !authResolved || (firebaseUser && !profileResolved)) return;
-    if (!firebaseUser || !isAdmin) router.replace('/');
+    if (!firebaseUser || !isAdmin) router.replace('/circle');
   }, [authResolved, firebaseUser, isAdmin, loading, profileLoading, profileResolved, router]);
 
   useEffect(() => {

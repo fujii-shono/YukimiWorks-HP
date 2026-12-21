@@ -265,10 +265,17 @@ Stripe 側の募金用Webhook endpointは `/api/bokin/webhook` に設定し、`c
 Stripe 側の購入用Webhook endpointは `/api/account/webhook` に設定し、次のイベントを送信してください。
 
 - `checkout.session.completed`
+- `customer.subscription.created`
 - `customer.subscription.updated`
 - `customer.subscription.deleted`
 - `invoice.paid`
 - `invoice.payment_failed`
+
+ローカルのStripe CLIでも上記のイベントを転送します。
+
+```sh
+stripe listen --events checkout.session.completed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed --forward-to http://localhost:3000/api/account/webhook
+```
 
 `NEXT_PUBLIC_STRIPE_PURCHASE_DEBUG=true` の間はStripeへ接続せず、サーバー側で即時に購入状態を反映します。Stripeサンドボックスを試すときはPrice IDと `STRIPE_PURCHASE_WEBHOOK_SECRET` を設定し、このフラグを `false` にします。
 StripeのCustomer Portalも有効化してください。チケット契約中は設定モーダルの「契約内容・解約を管理」からStripeの管理画面を開けます。

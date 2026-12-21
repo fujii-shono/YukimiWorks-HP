@@ -1,6 +1,7 @@
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { NextResponse } from 'next/server';
 import { getFirebaseAdminServices, requireFirebaseUser } from '@/lib/firebase/admin';
+import { hasActiveTicket } from '@/lib/accountPurchaseProducts';
 import {
   getGameRankingKey,
   getGameRankingMode,
@@ -18,6 +19,9 @@ function errorResponse(error: unknown) {
   if (message === 'INSUFFICIENT_COINS') {
     return NextResponse.json({ error: 'コインが足りません。', code: 'INSUFFICIENT_COINS' }, { status: 409 });
   }
+  if (message === 'ENTITLEMENT_EXPIRED') {
+    return NextResponse.json({ error: '青チケットの期限が切れました。もう一度登録してください。', code: 'ENTITLEMENT_EXPIRED' }, { status: 409 });
+  }
   if (message === 'RUN_ALREADY_USED') {
     return NextResponse.json({ error: 'このプレイ記録はすでに送信済みです。', code: 'RUN_ALREADY_USED' }, { status: 409 });
   }
@@ -26,7 +30,7 @@ function errorResponse(error: unknown) {
 export async function POST(request: Request) {
   try {
     const user = await requireFirebaseUser(request);
-    const body = await request.json() as { token?: unknown; displayName?: unknown; replay?: unknown };
+    const body = await request.json() as { token?: unknown; displayName?: unknown; replay?: unknown; expectedFree?: unknown };
     const ticket = verifyGameRunTicket(body.token);
     const displayName = normalizeRankingDisplayName(body.displayName);
     const replay = verifySubmittedGameReplay(body.replay);
@@ -50,12 +54,15 @@ export async function POST(request: Request) {
         transaction.get(entryRef),
       ]);
       const coins = userSnapshot.data()?.coins;
-      const coinCost = userSnapshot.data()?.snowBreakoutPurchased === true ? 0 : GAME_RANKING_COIN_COST;
+      const userData = userSnapshot.data();
+      const freeRanking = userData?.snowBreakoutPurchased === true || (userData && hasActiveTicket(userData, 'blue'));
+      const coinCost = freeRanking ? 0 : GAME_RANKING_COIN_COST;
       if (typeof coins !== 'number') throw new Error('INSUFFICIENT_COINS');
       if (runSnapshot.exists) {
         if (runSnapshot.data()?.uid !== user.uid) throw new Error('RUN_ALREADY_USED');
         return { improvesBest: false, remainingCoins: coins, alreadySubmitted: true };
       }
+      if (body.expectedFree === true && coinCost > 0) throw new Error('ENTITLEMENT_EXPIRED');
       if (coins < coinCost) throw new Error('INSUFFICIENT_COINS');
 
       const existing = entrySnapshot.data();
@@ -86,7 +93,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ ok: true, ...result, score: replay.score, clearTimeMs: replay.clearTimeMs });
   } catch (error) {
-    if (!(error instanceof Error && ['AUTH_REQUIRED', 'INSUFFICIENT_COINS', 'RUN_ALREADY_USED', 'INVALID_SUBMISSION'].includes(error.message))) {
+    if (!(error instanceof Error && ['AUTH_REQUIRED', 'INSUFFICIENT_COINS', 'ENTITLEMENT_EXPIRED', 'RUN_ALREADY_USED', 'INVALID_SUBMISSION'].includes(error.message))) {
       console.error('[game-runs] submit failed.', error);
     }
     return errorResponse(error);

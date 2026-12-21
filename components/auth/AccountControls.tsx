@@ -3,12 +3,13 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useFirebaseAuth } from '@/components/auth/FirebaseAuthProvider';
 import type { AccountPurchaseProduct } from '@/lib/accountPurchaseProducts';
 
 const OPEN_ACCOUNT_EVENT = 'yukimi:open-account';
 const CLOSE_ACCOUNT_EVENT = 'yukimi:close-account';
+const ACCOUNT_MODAL_CLOSED_EVENT = 'yukimi:account-modal-closed';
 const COMPACT_ACCOUNT_STATUS_KEY = 'yukimi-account-status-compact';
 
 export function LoginEntryButton() {
@@ -55,6 +56,7 @@ export function AccountControls() {
     openBillingPortal,
   } = useFirebaseAuth();
   const [modal, setModal] = useState<'login' | 'settings' | 'coin-purchase' | null>(null);
+  const previousModal = useRef<typeof modal>(null);
   const [displayName, setDisplayName] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -65,6 +67,7 @@ export function AccountControls() {
   const [adultConfirmationError, setAdultConfirmationError] = useState<string | null>(null);
   const [compactAccountStatus, setCompactAccountStatus] = useState(false);
   const [purchaseReturnTo, setPurchaseReturnTo] = useState<string | undefined>(undefined);
+  const [retryCoinPurchase, setRetryCoinPurchase] = useState(false);
 
   useEffect(() => {
     try {
@@ -79,7 +82,9 @@ export function AccountControls() {
       const detail = event instanceof CustomEvent ? event.detail as unknown : null;
       const detailView = detail && typeof detail === 'object' && 'view' in detail ? detail.view : detail;
       const requested = detailView === 'coin-purchase' ? 'coin-purchase' : detailView === 'settings' ? 'settings' : 'login';
-      setPurchaseReturnTo(detail && typeof detail === 'object' && 'returnTo' in detail && typeof detail.returnTo === 'string' ? detail.returnTo : undefined);
+      const returnTo = detail && typeof detail === 'object' && 'returnTo' in detail && typeof detail.returnTo === 'string' ? detail.returnTo : undefined;
+      setPurchaseReturnTo(returnTo);
+      setRetryCoinPurchase(requested === 'coin-purchase' && Boolean(returnTo?.includes('retryPurchase=1')));
       setModal(firebaseUser && requested === 'login' ? 'settings' : requested);
     };
     window.addEventListener(OPEN_ACCOUNT_EVENT, openAccount);
@@ -94,6 +99,13 @@ export function AccountControls() {
   useEffect(() => {
     if (profile) setDisplayName(profile.displayName);
   }, [profile]);
+
+  useEffect(() => {
+    if (previousModal.current === 'coin-purchase' && modal === null) {
+      window.dispatchEvent(new Event(ACCOUNT_MODAL_CLOSED_EVENT));
+    }
+    previousModal.current = modal;
+  }, [modal]);
 
   useEffect(() => {
     if (!modal) return;
@@ -116,9 +128,17 @@ export function AccountControls() {
     if (!firebaseUser || !profile) return;
     const url = new URL(window.location.href);
     const purchaseResult = url.searchParams.get('purchase');
-    if (!purchaseResult) return;
+    const gameCoinPurchase = url.searchParams.get('coinPurchaseForGame') === '1';
+    if (!purchaseResult && !gameCoinPurchase) return;
 
-    setModal(url.searchParams.get('retryPurchase') === '1' ? 'coin-purchase' : 'settings');
+    const retryPurchase = url.searchParams.get('retryPurchase') === '1';
+    setRetryCoinPurchase(retryPurchase);
+    if (gameCoinPurchase) {
+      const returnUrl = new URL(url);
+      returnUrl.searchParams.delete('purchase');
+      setPurchaseReturnTo(`${returnUrl.pathname}${returnUrl.search}`);
+    }
+    setModal(retryPurchase || gameCoinPurchase ? 'coin-purchase' : 'settings');
     if (purchaseResult === 'success') {
       setPurchaseNotice('決済が完了しました。購入内容の反映まで少しお待ちください。');
     } else if (purchaseResult === 'canceled') {
@@ -200,7 +220,7 @@ export function AccountControls() {
   const isGamePlayPage = /^\/games\/[^/]+\/play$/.test(pathname);
   const coinPurchasePanel = profile ? (
     <section>
-      <h3>コイン購入</h3>
+      <h3 className="account-purchase-label"><Image src="/icons/user/coin.png" alt="" width={16} height={16} className="account-item-icon pixel-image" unoptimized />コイン購入</h3>
       <p>現在：{profile.coins}枚</p>
       <div className="account-purchase-list">
         <div className="account-purchase-row">
@@ -238,7 +258,7 @@ export function AccountControls() {
               </span>
             ) : null}
           </> : null}
-          <button type="button" className="account-settings-button" aria-label="設定を開く" title="設定" onClick={() => setModal('settings')}>
+          <button type="button" className="account-settings-button" aria-label="設定を開く" title="設定" onClick={() => { setPurchaseReturnTo(undefined); setModal('settings'); }}>
             <Image src="/icons/default/tools.png" alt="" width={32} height={32} className="account-settings-icon pixel-image" unoptimized />
           </button>
         </div>
@@ -271,8 +291,22 @@ export function AccountControls() {
             ) : modal === 'coin-purchase' ? (
               <>
                 <h2 id={titleId}>コインが足りません</h2>
-                <p>リトライにはコイン1枚が必要です。コインを購入すると、自動でリトライを開始します。</p>
-                {profileLoading ? <p>コイン残高を読み込んでいます…</p> : coinPurchasePanel}
+                <p>{retryCoinPurchase
+                  ? 'リトライにはコイン1枚が必要です。コインを購入すると、自動でリトライを開始します。'
+                  : 'この作品の購入にはコイン30枚が必要です。コインを購入後、もう一度作品の購入をお試しください。'}</p>
+                {profileLoading ? <p>コイン残高を読み込んでいます…</p> : (
+                  <div className="account-purchases">
+                    {coinPurchasePanel}
+                    <section>
+                      <h3 className="account-purchase-label"><Image src="/icons/user/blue-ticket.png" alt="" width={16} height={16} className="account-item-icon pixel-image" unoptimized />青チケットもおすすめ</h3>
+                      <p>有効期間中はサンタ・クレースのリトライとランキング登録が無料になり、毎月30コインも受け取れます。買い切り購入には30コインが必要です。</p>
+                      <div className="account-purchase-row">
+                        <span>青チケット</span><span>500円/月</span>
+                        <button type="button" disabled={purchasing !== null || hasBlueTicket} onClick={() => void purchase('blue-ticket', '青チケット')}>{hasBlueTicket ? '購入済み' : '購入'}</button>
+                      </div>
+                    </section>
+                  </div>
+                )}
                 {process.env.NEXT_PUBLIC_STRIPE_PURCHASE_DEBUG === 'true' ? (
                   <p className="account-purchase-note">現在はデバッグ購入モードです。</p>
                 ) : null}
@@ -340,9 +374,9 @@ export function AccountControls() {
                           <div className="account-purchase-row">
                             <span className="account-purchase-label">
                               <Image src="/icons/user/blue-ticket.png" alt="" width={16} height={16} className="account-item-icon pixel-image" unoptimized />
-                              <span>青チケット（有料作品見放題+コイン30枚）</span>
+                              <span>青チケット（ゲーム遊び放題+コイン30枚）</span>
                             </span>
-                            <span>500円</span>
+                            <span>500円/月</span>
                             <button type="button" disabled={purchasing !== null || hasBlueTicket} onClick={() => void purchase('blue-ticket', '青チケット')}>
                               {hasBlueTicket ? '購入済み' : '購入'}
                             </button>
@@ -350,9 +384,9 @@ export function AccountControls() {
                           <div className="account-purchase-row">
                             <span className="account-purchase-label">
                               <Image src="/icons/user/yoru-ticket.png" alt="" width={16} height={16} className="account-item-icon pixel-image" unoptimized />
-                              <span>夜チケット（裏の作品見放題）</span>
+                              <span>夜チケット（R18作品遊び放題）</span>
                             </span>
-                            <span>1000円</span>
+                            <span>1000円/月</span>
                             <button type="button" disabled={purchasing !== null || hasNightTicket} onClick={() => void purchase('night-ticket', '夜チケット')}>
                               {hasNightTicket ? '購入済み' : '購入'}
                             </button>

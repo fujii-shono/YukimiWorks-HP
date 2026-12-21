@@ -5,7 +5,8 @@ import { SNOW_BREAKOUT_GAME_ID } from '@/lib/games/rankings';
 
 export const runtime = 'nodejs';
 
-const GAME_PRICE = 300;
+const GAME_COIN_PRICE = 30;
+const GAME_YEN_PRICE = 300;
 
 export async function POST(request: Request) {
   try {
@@ -18,11 +19,11 @@ export async function POST(request: Request) {
       await db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(userRef);
         const data = snapshot.data();
-        if (!snapshot.exists || data?.role !== 'user') throw new Error('USER_NOT_FOUND');
+        if (!snapshot.exists || (data?.role !== 'user' && data?.role !== 'admin')) throw new Error('USER_NOT_FOUND');
         if (data.snowBreakoutPurchased === true) throw new Error('ALREADY_OWNED');
-        if (typeof data.coins !== 'number' || data.coins < GAME_PRICE) throw new Error('INSUFFICIENT_COINS');
+        if (typeof data.coins !== 'number' || data.coins < GAME_COIN_PRICE) throw new Error('INSUFFICIENT_COINS');
         transaction.update(userRef, {
-          coins: FieldValue.increment(-GAME_PRICE),
+          coins: FieldValue.increment(-GAME_COIN_PRICE),
           snowBreakoutPurchased: true,
           updatedAt: FieldValue.serverTimestamp(),
         });
@@ -32,11 +33,12 @@ export async function POST(request: Request) {
 
     const snapshot = await userRef.get();
     const data = snapshot.data();
-    if (!snapshot.exists || data?.role !== 'user') throw new Error('USER_NOT_FOUND');
+    if (!snapshot.exists || (data?.role !== 'user' && data?.role !== 'admin')) throw new Error('USER_NOT_FOUND');
     if (data.snowBreakoutPurchased === true) throw new Error('ALREADY_OWNED');
     if (process.env.NEXT_PUBLIC_STRIPE_PURCHASE_DEBUG === 'true') {
       await db.runTransaction(async (transaction) => {
         const current = await transaction.get(userRef);
+        if (current.data()?.role !== 'user' && current.data()?.role !== 'admin') throw new Error('USER_NOT_FOUND');
         if (current.data()?.snowBreakoutPurchased === true) throw new Error('ALREADY_OWNED');
         transaction.update(userRef, { snowBreakoutPurchased: true, updatedAt: FieldValue.serverTimestamp() });
       });
@@ -54,7 +56,7 @@ export async function POST(request: Request) {
       client_reference_id: user.uid,
       'payment_method_types[0]': 'card',
       'line_items[0][price_data][currency]': 'jpy',
-      'line_items[0][price_data][unit_amount]': String(GAME_PRICE),
+      'line_items[0][price_data][unit_amount]': String(GAME_YEN_PRICE),
       'line_items[0][price_data][product_data][name]': 'サンタ・クレースの挑戦',
       'line_items[0][quantity]': '1',
       'metadata[kind]': 'snow_breakout_purchase',

@@ -9,9 +9,9 @@ import {
 } from 'firebase/auth';
 import { doc, getDoc, onSnapshot, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import type { AccountPurchaseProduct } from '@/lib/accountPurchaseProducts';
+import { getStoredTickets, type AccountPurchaseProduct } from '@/lib/accountPurchaseProducts';
 import { getFirebaseServices, isFirebaseConfigured } from '@/lib/firebase/client';
-import type { SiteUser, UserTicket } from '@/lib/firebase/types';
+import type { SiteUser } from '@/lib/firebase/types';
 
 const FIREBASE_INITIALIZATION_TIMEOUT_MS = 10_000;
 
@@ -56,15 +56,11 @@ function parseSiteUser(value: unknown): SiteUser | null {
       (Array.isArray(candidate.tickets) && candidate.tickets.every((ticket) => ticket === 'blue' || ticket === 'night')));
   if (!valid) return null;
 
-  const tickets = new Set<UserTicket>(candidate.tickets || []);
-  // 既存ユーザーの plan は移行せず、表示時だけチケット所持状態として引き継ぐ。
-  if (candidate.plan === 'blue' || candidate.plan === 'night') tickets.add(candidate.plan);
-
   return {
     ...candidate,
     backAlleyConfirmed: candidate.backAlleyConfirmed === true,
     adultConfirmed: candidate.adultConfirmed === true,
-    tickets: [...tickets],
+    tickets: getStoredTickets(candidate as Record<string, unknown>),
   } as SiteUser;
 }
 
@@ -108,6 +104,19 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
   const [authResolved, setAuthResolved] = useState(!configured);
   const [profileResolved, setProfileResolved] = useState(!configured);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setProfile((current) => {
+        if (!current) return current;
+        const tickets = getStoredTickets(current);
+        return tickets.length === current.tickets.length && tickets.every((ticket, index) => ticket === current.tickets[index])
+          ? current
+          : { ...current, tickets };
+      });
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     let active = true;

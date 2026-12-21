@@ -2,7 +2,9 @@ import { FieldValue, type DocumentData, type DocumentReference } from 'firebase-
 import {
   ACCOUNT_PURCHASE_PRODUCTS,
   getStoredTickets,
+  hasActiveTicket,
   isAccountPurchaseProduct,
+  subscriptionPeriodEnd,
   type AccountPurchaseProduct,
 } from '@/lib/accountPurchaseProducts';
 import { getFirebaseAdminServices } from '@/lib/firebase/admin';
@@ -27,6 +29,7 @@ type StripeSubscription = {
   metadata?: Record<string, string> | null;
   status?: string;
   current_period_end?: number;
+  items?: { data?: Array<{ current_period_end?: number }> };
 };
 
 type StripeInvoice = {
@@ -41,6 +44,17 @@ type StripeInvoice = {
 };
 
 const ACTIVE_SUBSCRIPTION_STATUSES = new Set(['active', 'trialing']);
+
+async function fetchStripeSubscription(subscriptionId: string): Promise<StripeSubscription> {
+  const secretKey = process.env.STRIPE_SECRET_KEY;
+  if (!secretKey) throw new Error('STRIPE_NOT_CONFIGURED');
+  const response = await fetch(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subscriptionId)}`, {
+    headers: { Authorization: `Bearer ${secretKey}` },
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error('STRIPE_SUBSCRIPTION_FETCH_FAILED');
+  return response.json() as Promise<StripeSubscription>;
+}
 
 function objectId(value: string | { id?: string } | null | undefined) {
   if (typeof value === 'string') return value;
@@ -85,7 +99,16 @@ export async function applyDebugPurchase(uid: string, product: AccountPurchasePr
 
     const update: Record<string, unknown> = { updatedAt: FieldValue.serverTimestamp() };
     if (definition.coinAmount > 0) update.coins = FieldValue.increment(definition.coinAmount);
-    if (ticket) update.tickets = addTicket(rawTickets(data), ticket);
+    if (ticket) {
+      update.tickets = addTicket(rawTickets(data), ticket);
+      const expires = Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60;
+      update[`stripeSubscriptions.${ticket}`] = {
+        subscriptionId: null,
+        customerId: null,
+        status: 'active',
+        currentPeriodEnd: expires,
+      };
+    }
     transaction.update(userRef, update);
   });
 }
@@ -107,7 +130,7 @@ async function findSubscriptionOwner(subscriptionId: string) {
 async function runIdempotentUserUpdate(
   eventId: string,
   userRef: DocumentReference,
-  createUpdate: (data: DocumentData) => Record<string, unknown>,
+  createUpdate: (data: DocumentData) => Record<string, unknown> | null,
 ) {
   const { db } = getFirebaseAdminServices();
   const processedEventRef = eventReference(eventId);
@@ -121,7 +144,8 @@ async function runIdempotentUserUpdate(
     const data = userSnapshot.data();
     if (!userSnapshot.exists || !data) throw new Error('USER_NOT_FOUND');
 
-    transaction.update(userRef, createUpdate(data));
+    const update = createUpdate(data);
+    if (update) transaction.update(userRef, update);
     transaction.create(processedEventRef, {
       userId: userRef.id,
       processedAt: FieldValue.serverTimestamp(),
@@ -139,9 +163,14 @@ export async function handleAccountCheckoutCompleted(eventId: string, session: S
   if (!uid) return;
   const product = session.metadata.product;
   const definition = ACCOUNT_PURCHASE_PRODUCTS[product];
+  if (definition.mode === 'payment' && session.payment_status !== 'paid') return;
   const ticket = productTicket(product);
   const customerId = objectId(session.customer);
   const subscriptionId = objectId(session.subscription);
+  if (ticket && !subscriptionId) throw new Error('STRIPE_SUBSCRIPTION_MISSING');
+  const subscription = ticket && subscriptionId ? await fetchStripeSubscription(subscriptionId) : null;
+  const periodEnd = subscription ? subscriptionPeriodEnd(subscription) : null;
+  const active = Boolean(subscription && ACTIVE_SUBSCRIPTION_STATUSES.has(subscription.status || '') && typeof periodEnd === 'number' && periodEnd > Date.now() / 1000);
   const { db } = getFirebaseAdminServices();
 
   await runIdempotentUserUpdate(eventId, db.collection('users').doc(uid), (data) => {
@@ -149,15 +178,19 @@ export async function handleAccountCheckoutCompleted(eventId: string, session: S
       updatedAt: FieldValue.serverTimestamp(),
     };
     if (customerId) update.stripeCustomerId = customerId;
-    if (definition.coinAmount > 0) update.coins = FieldValue.increment(definition.coinAmount);
+    if (definition.coinAmount > 0 && session.payment_status === 'paid') update.coins = FieldValue.increment(definition.coinAmount);
     if (ticket) {
-      update.tickets = addTicket(rawTickets(data), ticket);
-      update[`stripeSubscriptions.${ticket}`] = {
-        subscriptionId,
-        customerId,
-        status: 'active',
-        updatedAt: FieldValue.serverTimestamp(),
-      };
+      const storedId = data.stripeSubscriptions?.[ticket]?.subscriptionId;
+      if (!storedId || storedId === subscriptionId || !hasActiveTicket(data, ticket)) {
+        update.tickets = active ? addTicket(rawTickets(data), ticket) : removeTicket(rawTickets(data), ticket);
+        update[`stripeSubscriptions.${ticket}`] = {
+          subscriptionId,
+          customerId,
+          status: subscription?.status || 'unknown',
+          currentPeriodEnd: periodEnd,
+          updatedAt: FieldValue.serverTimestamp(),
+        };
+      }
     }
     return update;
   });
@@ -170,20 +203,26 @@ export async function handleAccountSubscriptionChanged(eventId: string, subscrip
   const uid = subscription.metadata.uid;
   if (!ticket || !uid) return;
 
-  const customerId = objectId(subscription.customer);
-  const active = ACTIVE_SUBSCRIPTION_STATUSES.has(subscription.status || '');
+  const currentSubscription = subscription.status === 'canceled' ? subscription : await fetchStripeSubscription(subscription.id);
+  const customerId = objectId(currentSubscription.customer);
+  const periodEnd = subscriptionPeriodEnd(currentSubscription);
+  const active = ACTIVE_SUBSCRIPTION_STATUSES.has(currentSubscription.status || '') && typeof periodEnd === 'number' && periodEnd > Date.now() / 1000;
   const { db } = getFirebaseAdminServices();
-  await runIdempotentUserUpdate(eventId, db.collection('users').doc(uid), (data) => ({
-    tickets: active ? addTicket(rawTickets(data), ticket) : removeTicket(rawTickets(data), ticket),
-    [`stripeSubscriptions.${ticket}`]: {
-      subscriptionId: subscription.id,
-      customerId,
-      status: subscription.status || 'unknown',
-      currentPeriodEnd: subscription.current_period_end || null,
+  await runIdempotentUserUpdate(eventId, db.collection('users').doc(uid), (data) => {
+    const storedId = data.stripeSubscriptions?.[ticket]?.subscriptionId;
+    if (storedId && storedId !== subscription.id) return null;
+    return {
+      tickets: active ? addTicket(rawTickets(data), ticket) : removeTicket(rawTickets(data), ticket),
+      [`stripeSubscriptions.${ticket}`]: {
+        subscriptionId: subscription.id,
+        customerId,
+        status: currentSubscription.status || 'unknown',
+        currentPeriodEnd: periodEnd,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
       updatedAt: FieldValue.serverTimestamp(),
-    },
-    updatedAt: FieldValue.serverTimestamp(),
-  }));
+    };
+  });
 }
 
 function invoiceSubscriptionId(invoice: StripeInvoice) {
@@ -196,19 +235,24 @@ export async function handleAccountInvoice(eventId: string, invoice: StripeInvoi
   const owner = await findSubscriptionOwner(subscriptionId);
   if (!owner) return;
 
+  const subscription = paid ? await fetchStripeSubscription(subscriptionId) : null;
+  const periodEnd = subscription ? subscriptionPeriodEnd(subscription) : null;
+  const active = Boolean(subscription && ACTIVE_SUBSCRIPTION_STATUSES.has(subscription.status || '') && typeof periodEnd === 'number' && periodEnd > Date.now() / 1000);
+
   await runIdempotentUserUpdate(eventId, owner.userRef, (data) => {
     const storedSubscription = data.stripeSubscriptions?.[owner.ticket] || {};
     const update: Record<string, unknown> = {
-      tickets: paid ? addTicket(rawTickets(data), owner.ticket) : removeTicket(rawTickets(data), owner.ticket),
+      tickets: active ? addTicket(rawTickets(data), owner.ticket) : removeTicket(rawTickets(data), owner.ticket),
       [`stripeSubscriptions.${owner.ticket}`]: {
         ...storedSubscription,
         subscriptionId,
-        status: paid ? 'active' : 'past_due',
+        status: paid ? subscription?.status || 'unknown' : 'past_due',
+        currentPeriodEnd: paid ? periodEnd : storedSubscription.currentPeriodEnd || null,
         updatedAt: FieldValue.serverTimestamp(),
       },
       updatedAt: FieldValue.serverTimestamp(),
     };
-    if (paid && owner.ticket === 'blue' && invoice.billing_reason === 'subscription_cycle') {
+    if (active && owner.ticket === 'blue' && invoice.billing_reason === 'subscription_cycle') {
       update.coins = FieldValue.increment(30);
     }
     return update;
@@ -226,7 +270,7 @@ export async function handleSnowBreakoutCheckoutCompleted(eventId: string, sessi
   const customerId = objectId(session.customer);
   const { db } = getFirebaseAdminServices();
   await runIdempotentUserUpdate(eventId, db.collection('users').doc(uid), (data) => {
-    if (data.role !== 'user') throw new Error('USER_NOT_FOUND');
+    if (data.role !== 'user' && data.role !== 'admin') throw new Error('USER_NOT_FOUND');
     return {
       snowBreakoutPurchased: true,
       ...(customerId ? { stripeCustomerId: customerId } : {}),

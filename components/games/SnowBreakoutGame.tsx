@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useFirebaseAuth } from '@/components/auth/FirebaseAuthProvider';
+import { hasActiveTicket } from '@/lib/accountPurchaseProducts';
 import { FixedGameCanvas, type GameCanvasViewport } from '@/components/games/FixedGameCanvas';
 import { SnowBreakoutRankingDialog } from '@/components/games/SnowBreakoutRankingDialog';
 import {
@@ -5002,7 +5003,7 @@ function drawStatusText(
   assets: GameAssets,
   retryStatus: string | null,
   coinBalance: number | null,
-  purchased: boolean,
+  freeRetry: boolean,
 ) {
   context.save();
   context.textAlign = 'center';
@@ -5156,11 +5157,11 @@ function drawStatusText(
       context.font = `22px ${viewport.fontFamily}`;
       context.fillText('リトライ', viewport.width / 2 - 42, RETRY_BUTTON_RECT.y + RETRY_BUTTON_RECT.height / 2);
       const coin = assets.coin;
-      if (!purchased && coin) {
+      if (!freeRetry && coin) {
         context.drawImage(coin, viewport.width / 2 + 18, RETRY_BUTTON_RECT.y + 17, 24, 24);
       }
       context.font = `18px ${viewport.fontFamily}`;
-      context.fillText(purchased ? '無料' : '1枚', viewport.width / 2 + 68, RETRY_BUTTON_RECT.y + RETRY_BUTTON_RECT.height / 2);
+      context.fillText(freeRetry ? '無料' : '1枚', viewport.width / 2 + 68, RETRY_BUTTON_RECT.y + RETRY_BUTTON_RECT.height / 2);
       if (retryStatus) {
         context.fillStyle = '#ffffff';
         context.font = `16px ${viewport.fontFamily}`;
@@ -5884,7 +5885,8 @@ export function SnowBreakoutGame({
       retryStatusRef.current = 'コインを確認しています…';
       return;
     }
-    if (!profile.snowBreakoutPurchased && profile.coins < GAME_RETRY_COIN_COST) {
+    const freeRetry = profile.snowBreakoutPurchased || hasActiveTicket(profile, 'blue');
+    if (!freeRetry && profile.coins < GAME_RETRY_COIN_COST) {
       retryStatusRef.current = 'コインが足りません';
       if (retryModalModeRef.current !== 'coin-purchase') {
         retryModalModeRef.current = 'coin-purchase';
@@ -5894,7 +5896,7 @@ export function SnowBreakoutGame({
     }
 
     retryChargingRef.current = true;
-    retryStatusRef.current = profile.snowBreakoutPurchased ? 'リトライを準備しています…' : 'コイン1枚を消費しています…';
+    retryStatusRef.current = freeRetry ? 'リトライを準備しています…' : 'コイン1枚を消費しています…';
     const submitCharge = async (forceRefresh: boolean) => {
       const response = await fetch('/api/games/retry', {
         method: 'POST',
@@ -5902,7 +5904,7 @@ export function SnowBreakoutGame({
           Authorization: `Bearer ${await firebaseUser.getIdToken(forceRefresh)}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ retryId: pendingRetry.retryId, gameId: 'snow-breakout' }),
+        body: JSON.stringify({ retryId: pendingRetry.retryId, gameId: 'snow-breakout', expectedFree: freeRetry }),
       });
       const body = await response.json() as { error?: string; code?: string };
       return { response, body };
@@ -5918,6 +5920,12 @@ export function SnowBreakoutGame({
           throw new Error('ログインの有効期限が切れました。');
         }
         if (!submission.response.ok) {
+          if (submission.body.code === 'ENTITLEMENT_EXPIRED') {
+            window.sessionStorage.removeItem(PENDING_RETRY_STORAGE_KEY);
+            setPendingRetry(null);
+            retryStatusRef.current = submission.body.error || '青チケットの期限が切れました。';
+            return;
+          }
           if (submission.body.code === 'INSUFFICIENT_COINS') {
             retryStatusRef.current = 'コインが足りません';
             retryModalModeRef.current = 'coin-purchase';
@@ -5999,7 +6007,7 @@ export function SnowBreakoutGame({
       assetsRef.current,
       retryStatusRef.current,
       firebaseUser && profile ? profile.coins : null,
-      profile?.snowBreakoutPurchased === true,
+      profile?.snowBreakoutPurchased === true || (profile !== null && hasActiveTicket(profile, 'blue')),
     );
     drawDialogue(context, state, viewport, visualFrameTime);
     drawPauseOverlay(context, state, viewport);

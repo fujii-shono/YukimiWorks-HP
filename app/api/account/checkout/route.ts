@@ -22,7 +22,7 @@ function jsonError(message: string, status: number) {
 }
 
 function safeReturnPath(value: unknown) {
-  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') ? value : '/';
+  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') ? value : '/circle';
 }
 
 function withPurchaseResult(path: string, result: 'success' | 'canceled') {
@@ -59,6 +59,24 @@ export async function POST(request: Request) {
     if (!secretKey || !priceId) {
       console.error(`[account/checkout] ${!secretKey ? 'STRIPE_SECRET_KEY' : definition.priceEnvironmentKey} が設定されていません。`);
       return jsonError('Stripeの購入設定が完了していません。', 503);
+    }
+
+    if (ticket) {
+      const priceResponse = await fetch(`https://api.stripe.com/v1/prices/${encodeURIComponent(priceId)}`, {
+        headers: { Authorization: `Bearer ${secretKey}` },
+        cache: 'no-store',
+      });
+      const price = await priceResponse.json() as {
+        active?: boolean;
+        currency?: string;
+        unit_amount?: number;
+        recurring?: { interval?: string; interval_count?: number };
+      };
+      if (!priceResponse.ok || price.active !== true || price.currency !== 'jpy' ||
+          price.unit_amount !== ('yenAmount' in definition ? definition.yenAmount : null) ||
+          price.recurring?.interval !== 'month' || price.recurring.interval_count !== 1) {
+        return jsonError('チケットの月額料金設定を確認できませんでした。', 503);
+      }
     }
 
     const origin = getRequestOrigin(request);

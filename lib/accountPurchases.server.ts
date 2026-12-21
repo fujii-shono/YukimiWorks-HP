@@ -15,6 +15,8 @@ type StripeCheckoutSession = {
   metadata?: Record<string, string> | null;
   mode?: string;
   payment_status?: string;
+  amount_total?: number;
+  currency?: string;
   status?: string | null;
   subscription?: string | { id?: string } | null;
 };
@@ -76,7 +78,7 @@ export async function applyDebugPurchase(uid: string, product: AccountPurchasePr
   await db.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(userRef);
     const data = snapshot.data();
-    if (!snapshot.exists || !data || data.role !== 'user') throw new Error('USER_NOT_FOUND');
+    if (!snapshot.exists || !data || (data.role !== 'user' && data.role !== 'admin')) throw new Error('USER_NOT_FOUND');
 
     const ticket = productTicket(product);
     if (ticket && getStoredTickets(data).includes(ticket)) throw new Error('ALREADY_OWNED');
@@ -214,3 +216,21 @@ export async function handleAccountInvoice(eventId: string, invoice: StripeInvoi
 }
 
 export type { StripeCheckoutSession, StripeInvoice, StripeSubscription };
+
+export async function handleSnowBreakoutCheckoutCompleted(eventId: string, session: StripeCheckoutSession) {
+  if (session.metadata?.kind !== 'snow_breakout_purchase' || session.metadata.gameId !== 'snow-breakout') return;
+  if (session.status !== 'complete' || session.payment_status !== 'paid' || session.mode !== 'payment') return;
+  if (session.amount_total !== 300 || session.currency !== 'jpy') return;
+  const uid = session.client_reference_id;
+  if (!uid || uid !== session.metadata.uid) return;
+  const customerId = objectId(session.customer);
+  const { db } = getFirebaseAdminServices();
+  await runIdempotentUserUpdate(eventId, db.collection('users').doc(uid), (data) => {
+    if (data.role !== 'user') throw new Error('USER_NOT_FOUND');
+    return {
+      snowBreakoutPurchased: true,
+      ...(customerId ? { stripeCustomerId: customerId } : {}),
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+  });
+}

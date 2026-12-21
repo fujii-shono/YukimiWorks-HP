@@ -169,7 +169,7 @@ export function SnowBreakoutRankingDialog({
           </div>
           <p className="game-ranking-cost">
             <Image src="/icons/user/coin.png" alt="コイン" width={24} height={24} className="pixel-image" unoptimized />
-            <span>登録にコイン3枚を消費します。</span>
+            <span>{profile?.snowBreakoutPurchased ? '購入済みのため登録は無料です。' : '登録にコイン3枚を消費します。'}</span>
           </p>
         </> : null}
 
@@ -198,10 +198,10 @@ export function SnowBreakoutRankingDialog({
               onChange={(event) => setDisplayName(event.target.value)}
             />
             <p className="game-ranking-balance">現在のコイン：{profile.coins}枚</p>
-            <button type="submit" className="pixel-button" disabled={submitting || profile.coins < GAME_RANKING_COIN_COST}>
-              {submitting ? '検証中…' : 'コイン3枚で登録'}
+            <button type="submit" className="pixel-button" disabled={submitting || (!profile.snowBreakoutPurchased && profile.coins < GAME_RANKING_COIN_COST)}>
+              {submitting ? '検証中…' : profile.snowBreakoutPurchased ? '無料で登録' : 'コイン3枚で登録'}
             </button>
-            {profile.coins < GAME_RANKING_COIN_COST || insufficientCoins ? (
+            {(!profile.snowBreakoutPurchased && profile.coins < GAME_RANKING_COIN_COST) || insufficientCoins ? (
               <button type="button" className="pixel-button" onClick={openPurchases}>コイン購入画面を開く</button>
             ) : null}
           </form>

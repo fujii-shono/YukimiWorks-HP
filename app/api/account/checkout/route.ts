@@ -44,7 +44,7 @@ export async function POST(request: Request) {
     const userRef = db.collection('users').doc(decodedToken.uid);
     const userSnapshot = await userRef.get();
     const userData = userSnapshot.data();
-    if (!userSnapshot.exists || !userData || userData.role !== 'user') return jsonError('購入できるユーザー情報がありません。', 403);
+    if (!userSnapshot.exists || !userData || !['user', 'admin'].includes(userData.role)) return jsonError('購入できるユーザー情報がありません。', 403);
 
     const ticket = 'ticket' in definition ? definition.ticket : null;
     if (ticket && getStoredTickets(userData).includes(ticket)) return jsonError('このチケットは購入済みです。', 409);

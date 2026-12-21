@@ -5002,6 +5002,7 @@ function drawStatusText(
   assets: GameAssets,
   retryStatus: string | null,
   coinBalance: number | null,
+  purchased: boolean,
 ) {
   context.save();
   context.textAlign = 'center';
@@ -5155,11 +5156,11 @@ function drawStatusText(
       context.font = `22px ${viewport.fontFamily}`;
       context.fillText('リトライ', viewport.width / 2 - 42, RETRY_BUTTON_RECT.y + RETRY_BUTTON_RECT.height / 2);
       const coin = assets.coin;
-      if (coin) {
+      if (!purchased && coin) {
         context.drawImage(coin, viewport.width / 2 + 18, RETRY_BUTTON_RECT.y + 17, 24, 24);
       }
       context.font = `18px ${viewport.fontFamily}`;
-      context.fillText('1枚', viewport.width / 2 + 68, RETRY_BUTTON_RECT.y + RETRY_BUTTON_RECT.height / 2);
+      context.fillText(purchased ? '無料' : '1枚', viewport.width / 2 + 68, RETRY_BUTTON_RECT.y + RETRY_BUTTON_RECT.height / 2);
       if (retryStatus) {
         context.fillStyle = '#ffffff';
         context.font = `16px ${viewport.fontFamily}`;
@@ -5883,7 +5884,7 @@ export function SnowBreakoutGame({
       retryStatusRef.current = 'コインを確認しています…';
       return;
     }
-    if (profile.coins < GAME_RETRY_COIN_COST) {
+    if (!profile.snowBreakoutPurchased && profile.coins < GAME_RETRY_COIN_COST) {
       retryStatusRef.current = 'コインが足りません';
       if (retryModalModeRef.current !== 'coin-purchase') {
         retryModalModeRef.current = 'coin-purchase';
@@ -5893,7 +5894,7 @@ export function SnowBreakoutGame({
     }
 
     retryChargingRef.current = true;
-    retryStatusRef.current = 'コイン1枚を消費しています…';
+    retryStatusRef.current = profile.snowBreakoutPurchased ? 'リトライを準備しています…' : 'コイン1枚を消費しています…';
     const submitCharge = async (forceRefresh: boolean) => {
       const response = await fetch('/api/games/retry', {
         method: 'POST',
@@ -5998,6 +5999,7 @@ export function SnowBreakoutGame({
       assetsRef.current,
       retryStatusRef.current,
       firebaseUser && profile ? profile.coins : null,
+      profile?.snowBreakoutPurchased === true,
     );
     drawDialogue(context, state, viewport, visualFrameTime);
     drawPauseOverlay(context, state, viewport);

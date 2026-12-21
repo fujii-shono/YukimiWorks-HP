@@ -328,46 +328,45 @@ export function AccountControls() {
                       <Link className="pixel-button account-admin-link" href={adminHref} onClick={() => setModal(null)}>
                         管理画面へ
                       </Link>
-                    ) : (
-                      <div className="account-purchases">
-                        {process.env.NEXT_PUBLIC_STRIPE_PURCHASE_DEBUG === 'true' ? (
-                          <p className="account-purchase-note">現在はデバッグ購入モードです。</p>
-                        ) : null}
-                        {coinPurchasePanel}
-                        <section>
-                          <h3>チケット購入</h3>
-                          <div className="account-purchase-list">
-                            <div className="account-purchase-row">
-                              <span className="account-purchase-label">
-                                <Image src="/icons/user/blue-ticket.png" alt="" width={16} height={16} className="account-item-icon pixel-image" unoptimized />
-                                <span>青チケット（有料作品見放題+コイン30枚）</span>
-                              </span>
-                              <span>500円</span>
-                              <button type="button" disabled={purchasing !== null || hasBlueTicket} onClick={() => void purchase('blue-ticket', '青チケット')}>
-                                {hasBlueTicket ? '購入済み' : '購入'}
-                              </button>
-                            </div>
-                            <div className="account-purchase-row">
-                              <span className="account-purchase-label">
-                                <Image src="/icons/user/yoru-ticket.png" alt="" width={16} height={16} className="account-item-icon pixel-image" unoptimized />
-                                <span>夜チケット（裏の作品見放題）</span>
-                              </span>
-                              <span>1000円</span>
-                              <button type="button" disabled={purchasing !== null || hasNightTicket} onClick={() => void purchase('night-ticket', '夜チケット')}>
-                                {hasNightTicket ? '購入済み' : '購入'}
-                              </button>
-                            </div>
-                          </div>
-                          {process.env.NEXT_PUBLIC_STRIPE_PURCHASE_DEBUG !== 'true' && (hasBlueTicket || hasNightTicket) ? (
-                            <button type="button" className="account-portal-button" disabled={purchasing !== null} onClick={() => void manageSubscription()}>
-                              契約内容・解約を管理
+                    ) : null}
+                    <div className="account-purchases">
+                      {process.env.NEXT_PUBLIC_STRIPE_PURCHASE_DEBUG === 'true' ? (
+                        <p className="account-purchase-note">現在はデバッグ購入モードです。</p>
+                      ) : null}
+                      {coinPurchasePanel}
+                      <section>
+                        <h3>チケット購入</h3>
+                        <div className="account-purchase-list">
+                          <div className="account-purchase-row">
+                            <span className="account-purchase-label">
+                              <Image src="/icons/user/blue-ticket.png" alt="" width={16} height={16} className="account-item-icon pixel-image" unoptimized />
+                              <span>青チケット（有料作品見放題+コイン30枚）</span>
+                            </span>
+                            <span>500円</span>
+                            <button type="button" disabled={purchasing !== null || hasBlueTicket} onClick={() => void purchase('blue-ticket', '青チケット')}>
+                              {hasBlueTicket ? '購入済み' : '購入'}
                             </button>
-                          ) : null}
-                        </section>
-                        {purchaseNotice ? <p className="form-success" role="status">{purchaseNotice}</p> : null}
-                        {purchaseError ? <p className="form-error">{purchaseError}</p> : null}
-                      </div>
-                    )}
+                          </div>
+                          <div className="account-purchase-row">
+                            <span className="account-purchase-label">
+                              <Image src="/icons/user/yoru-ticket.png" alt="" width={16} height={16} className="account-item-icon pixel-image" unoptimized />
+                              <span>夜チケット（裏の作品見放題）</span>
+                            </span>
+                            <span>1000円</span>
+                            <button type="button" disabled={purchasing !== null || hasNightTicket} onClick={() => void purchase('night-ticket', '夜チケット')}>
+                              {hasNightTicket ? '購入済み' : '購入'}
+                            </button>
+                          </div>
+                        </div>
+                        {process.env.NEXT_PUBLIC_STRIPE_PURCHASE_DEBUG !== 'true' && (hasBlueTicket || hasNightTicket) ? (
+                          <button type="button" className="account-portal-button" disabled={purchasing !== null} onClick={() => void manageSubscription()}>
+                            契約内容・解約を管理
+                          </button>
+                        ) : null}
+                      </section>
+                      {purchaseNotice ? <p className="form-success" role="status">{purchaseNotice}</p> : null}
+                      {purchaseError ? <p className="form-error">{purchaseError}</p> : null}
+                    </div>
 
                     <button
                       type="button"

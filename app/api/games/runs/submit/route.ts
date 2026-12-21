@@ -50,19 +50,20 @@ export async function POST(request: Request) {
         transaction.get(entryRef),
       ]);
       const coins = userSnapshot.data()?.coins;
+      const coinCost = userSnapshot.data()?.snowBreakoutPurchased === true ? 0 : GAME_RANKING_COIN_COST;
       if (typeof coins !== 'number') throw new Error('INSUFFICIENT_COINS');
       if (runSnapshot.exists) {
         if (runSnapshot.data()?.uid !== user.uid) throw new Error('RUN_ALREADY_USED');
         return { improvesBest: false, remainingCoins: coins, alreadySubmitted: true };
       }
-      if (coins < GAME_RANKING_COIN_COST) throw new Error('INSUFFICIENT_COINS');
+      if (coins < coinCost) throw new Error('INSUFFICIENT_COINS');
 
       const existing = entrySnapshot.data();
       const improvesBest = !existing
         || replay.score > existing.score
         || (replay.score === existing.score && replay.clearTimeMs < existing.clearTimeMs);
       const now = Timestamp.now();
-      transaction.update(userRef, { coins: FieldValue.increment(-GAME_RANKING_COIN_COST), updatedAt: now });
+      transaction.update(userRef, { coins: FieldValue.increment(-coinCost), updatedAt: now });
       transaction.create(runRef, {
         uid: user.uid,
         rankingKey,
@@ -80,7 +81,7 @@ export async function POST(request: Request) {
           updatedAt: now,
         });
       }
-      return { improvesBest, remainingCoins: coins - GAME_RANKING_COIN_COST, alreadySubmitted: false };
+      return { improvesBest, remainingCoins: coins - coinCost, alreadySubmitted: false };
     });
 
     return NextResponse.json({ ok: true, ...result, score: replay.score, clearTimeMs: replay.clearTimeMs });

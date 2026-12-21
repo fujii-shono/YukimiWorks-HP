@@ -15,7 +15,7 @@ service cloud.firestore {
     function validUser(data) {
       return data.keys().hasOnly([
           'displayName', 'plan', 'tickets', 'coins', 'purchasedWorkIds', 'role', 'backAlleyConfirmed', 'adultConfirmed',
-          'snowBreakoutControlsUnlockedAt', 'stripeCustomerId', 'stripeSubscriptions', 'createdAt', 'updatedAt'
+          'snowBreakoutControlsUnlockedAt', 'snowBreakoutPurchased', 'stripeCustomerId', 'stripeSubscriptions', 'createdAt', 'updatedAt'
         ])
         && data.displayName is string
         && data.displayName.size() >= 1
@@ -26,6 +26,7 @@ service cloud.firestore {
         && (!('stripeSubscriptions' in data) || data.stripeSubscriptions is map)
         && data.coins is int
         && data.coins >= 0
+        && (!('snowBreakoutPurchased' in data) || data.snowBreakoutPurchased is bool)
         && data.purchasedWorkIds is list
         && data.purchasedWorkIds.size() <= 1000
         && data.role in ['user', 'admin']
@@ -185,6 +186,7 @@ service cloud.firestore {
         && request.resource.data.role == 'user'
         && request.resource.data.plan == 'none'
         && request.resource.data.tickets.size() == 0
+        && !('snowBreakoutPurchased' in request.resource.data)
         && !('stripeCustomerId' in request.resource.data)
         && !('stripeSubscriptions' in request.resource.data)
         && request.resource.data.coins == 10

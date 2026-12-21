@@ -33,25 +33,27 @@ export async function POST(request: Request) {
         transaction.get(chargeRef),
       ]);
       const coins = userSnapshot.data()?.coins;
+      const purchased = userSnapshot.data()?.snowBreakoutPurchased === true;
+      const coinCost = purchased ? 0 : GAME_RETRY_COIN_COST;
       if (typeof coins !== 'number') throw new Error('INSUFFICIENT_COINS');
       if (chargeSnapshot.exists) {
         return { remainingCoins: coins, alreadyCharged: true };
       }
-      if (coins < GAME_RETRY_COIN_COST) throw new Error('INSUFFICIENT_COINS');
+      if (coins < coinCost) throw new Error('INSUFFICIENT_COINS');
 
       const now = Timestamp.now();
       transaction.update(userRef, {
-        coins: FieldValue.increment(-GAME_RETRY_COIN_COST),
+        coins: FieldValue.increment(-coinCost),
         updatedAt: now,
       });
       transaction.create(chargeRef, {
         uid: user.uid,
         gameId: body.gameId,
         retryId: body.retryId,
-        coinCost: GAME_RETRY_COIN_COST,
+        coinCost,
         createdAt: now,
       });
-      return { remainingCoins: coins - GAME_RETRY_COIN_COST, alreadyCharged: false };
+      return { remainingCoins: coins - coinCost, alreadyCharged: false };
     });
 
     return NextResponse.json({ ok: true, ...result });

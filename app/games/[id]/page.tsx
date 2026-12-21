@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
 import { GameRankingButton } from '@/components/games/GameRankingButton';
+import { SnowBreakoutPurchase } from '@/components/games/SnowBreakoutPurchase';
 import { SiteFrame } from '@/components/layout/SiteFrame';
 import { RestrictedLink as Link } from '@/components/ui/RestrictedLink';
 import { browserGames, getBrowserGame } from '@/data/browserGames';
@@ -63,6 +64,7 @@ export default async function BrowserGamePage({ params }: { params: Promise<{ id
             START
           </Link>
           <GameRankingButton componentId={game.componentId} />
+          {game.componentId === 'snow-breakout' ? <SnowBreakoutPurchase /> : null}
           {game.componentId === 'snow-breakout' ? (
             <>
               <Link href={`/games/${game.id}/play?start=boss`} className="pixel-button browser-game-boss-start-button">

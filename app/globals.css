@@ -9349,3 +9349,26 @@ body:has(.corporate-site) {
     padding: 16px;
   }
 }
+
+.game-purchase-button {
+  display: grid;
+  min-width: 220px;
+  height: 64px;
+  padding: 5px 12px;
+  align-content: center;
+  gap: 0;
+  line-height: 1.2;
+  text-align: center;
+}
+.game-purchase-price {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.game-purchase-note {
+  max-width: 340px;
+  margin: -8px 0 4px;
+  font-size: 0.75rem;
+  text-align: center;
+}

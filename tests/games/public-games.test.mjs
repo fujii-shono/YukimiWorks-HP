@@ -54,7 +54,7 @@ test('STARTボタン直下にランキングボタンと閲覧専用ダイアロ
 
 test('リトライはコイン1枚を表示し、冪等なサーバー処理で消費する', () => {
   assert.match(snowBreakoutSource, /coin: '\/icons\/user\/coin\.png'/);
-  assert.match(snowBreakoutSource, /fillText\('1枚'/);
+  assert.match(snowBreakoutSource, /purchased \? '無料' : '1枚'/);
   assert.match(snowBreakoutSource, /残りコイン：\$\{coinBalance\}枚/);
   assert.match(snowBreakoutSource, /ログイン後にリトライできます/);
   assert.match(snowBreakoutSource, /PENDING_RETRY_STORAGE_KEY/);
@@ -62,7 +62,7 @@ test('リトライはコイン1枚を表示し、冪等なサーバー処理で�
   assert.match(accountControlsSource, /modal === 'coin-purchase'/);
   assert.match(accountControlsSource, />コインが足りません</);
   assert.match(retryRouteSource, /chargeSnapshot\.exists/);
-  assert.match(retryRouteSource, /FieldValue\.increment\(-GAME_RETRY_COIN_COST\)/);
+  assert.match(retryRouteSource, /FieldValue\.increment\(-coinCost\)/);
 });
 
 test('開始画面にバーの操作と強化・返球方向の説明を表示する', () => {
@@ -159,4 +159,18 @@ test('開始前と終了後はバーを追従させず、Canvas内ボタン上�
   assert.match(snowBreakoutSource, /if \(!canControlPaddleWithPointer\(state\.phase\)\) return;/);
   assert.match(snowBreakoutSource, /pointIsInsideRect\(point, RANKING_BUTTON_RECT\)/);
   assert.match(snowBreakoutSource, /event\.currentTarget\.style\.cursor = getGamePointerCursor/);
+});
+
+test('ゲーム購入はサーバー側の所有フラグでリトライと登録を無料にする', async () => {
+  const purchaseRoute = await readFile(new URL('../../app/api/games/purchase/route.ts', import.meta.url), 'utf8');
+  const submitRoute = await readFile(new URL('../../app/api/games/runs/submit/route.ts', import.meta.url), 'utf8');
+  const webhook = await readFile(new URL('../../lib/accountPurchases.server.ts', import.meta.url), 'utf8');
+  const rules = await readFile(new URL('../../firestore.rules', import.meta.url), 'utf8');
+  assert.match(purchaseRoute, /db\.runTransaction/);
+  assert.match(purchaseRoute, /coins: FieldValue\.increment\(-GAME_PRICE\)/);
+  assert.match(purchaseRoute, /snowBreakoutPurchased: true/);
+  assert.match(retryRouteSource, /purchased \? 0 : GAME_RETRY_COIN_COST/);
+  assert.match(submitRoute, /snowBreakoutPurchased === true \? 0 : GAME_RANKING_COIN_COST/);
+  assert.match(webhook, /session\.amount_total !== 300 \|\| session\.currency !== 'jpy'/);
+  assert.match(rules, /!\('snowBreakoutPurchased' in request\.resource\.data\)/);
 });

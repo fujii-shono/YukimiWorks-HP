@@ -22,6 +22,7 @@ export type SiteUser = {
   plan: UserPlan;
   tickets: UserTicket[];
   coins: number;
+  snowBreakoutPurchased?: boolean;
   purchasedWorkIds: string[];
   role: UserRole;
   backAlleyConfirmed: boolean;

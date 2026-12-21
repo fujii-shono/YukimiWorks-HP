@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import {
   handleAccountCheckoutCompleted,
+  handleSnowBreakoutCheckoutCompleted,
   handleAccountInvoice,
   handleAccountSubscriptionChanged,
   type StripeCheckoutSession,
@@ -48,6 +49,7 @@ export async function POST(request: Request) {
   try {
     if (event.type === 'checkout.session.completed') {
       await handleAccountCheckoutCompleted(event.id, event.data.object as StripeCheckoutSession);
+      await handleSnowBreakoutCheckoutCompleted(event.id, event.data.object as StripeCheckoutSession);
     } else if (event.type === 'customer.subscription.updated' || event.type === 'customer.subscription.deleted') {
       await handleAccountSubscriptionChanged(event.id, event.data.object as StripeSubscription);
     } else if (event.type === 'invoice.paid') {

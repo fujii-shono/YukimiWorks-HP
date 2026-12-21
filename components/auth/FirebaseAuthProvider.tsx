@@ -43,6 +43,7 @@ function parseSiteUser(value: unknown): SiteUser | null {
     typeof candidate.displayName === 'string' &&
     (candidate.plan === 'none' || candidate.plan === 'blue' || candidate.plan === 'night') &&
     typeof candidate.coins === 'number' &&
+    (candidate.snowBreakoutPurchased === undefined || typeof candidate.snowBreakoutPurchased === 'boolean') &&
     Array.isArray(candidate.purchasedWorkIds) &&
     (candidate.role === 'user' || candidate.role === 'admin') &&
     (candidate.snowBreakoutControlsUnlockedAt === undefined || (

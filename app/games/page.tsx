@@ -3,7 +3,9 @@ import Image from 'next/image';
 import { SiteFrame } from '@/components/layout/SiteFrame';
 import { RetroPanel } from '@/components/panels/RetroPanel';
 import { RestrictedLink as Link } from '@/components/ui/RestrictedLink';
-import { browserGames } from '@/data/browserGames';
+import { getVisibleBrowserGames } from '@/data/browserGames';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'ブラウザゲーム | 溶けたアイス',
@@ -12,34 +14,40 @@ export const metadata: Metadata = {
 };
 
 export default function BrowserGamesPage() {
+  const games = getVisibleBrowserGames();
+
   return (
     <SiteFrame>
       <RetroPanel title="ブラウザゲーム" titleAside="Browser Games" contentClassName="listing-panel-body">
-        <div className="card-grid">
-          {browserGames.map((game) => (
-            <Link href={`/games/${game.id}`} className="retro-card" key={game.id}>
-              <Image
-                src={game.thumbnail}
-                alt={`${game.title}のサムネイル`}
-                width={640}
-                height={640}
-                className="retro-card-image pixel-image"
-                unoptimized
-              />
-              <div className="retro-card-body">
-                <h3>{game.title}</h3>
-                <p>{game.description}</p>
-                <div className="tag-list">
-                  {game.tags.map((tag) => (
-                    <span className="tag-badge" key={tag}>
-                      {tag}
-                    </span>
-                  ))}
+        {games.length ? (
+          <div className="card-grid">
+            {games.map((game) => (
+              <Link href={`/games/${game.id}`} className="retro-card" key={game.id}>
+                <Image
+                  src={game.thumbnail}
+                  alt={`${game.title}のサムネイル`}
+                  width={640}
+                  height={640}
+                  className="retro-card-image pixel-image"
+                  unoptimized
+                />
+                <div className="retro-card-body">
+                  <h3>{game.title}</h3>
+                  <p>{game.description}</p>
+                  <div className="tag-list">
+                    {game.tags.map((tag) => (
+                      <span className="tag-badge" key={tag}>
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            </Link>
-          ))}
-        </div>
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <p className="empty-state">ブラウザゲームはまだありません</p>
+        )}
       </RetroPanel>
     </SiteFrame>
   );

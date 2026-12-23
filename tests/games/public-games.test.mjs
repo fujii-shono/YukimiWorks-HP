@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { browserGames, getBrowserGame } from '../../data/browserGames.ts';
-import { staticSiteMapSections } from '../../data/siteMap.ts';
+import { browserGames, getBrowserGame, getVisibleBrowserGame, isBrowserGameVisible } from '../../data/browserGames.ts';
+import { getVisibleSiteMapSections, staticSiteMapSections } from '../../data/siteMap.ts';
+import { isCircleTestModeEnabled } from '../../data/themeConfig.ts';
+import { HARD_MODE_UNLOCK_COOKIE, hasHardModeUnlockCookie } from '../../lib/games/snowBreakoutUnlock.ts';
 
 const gameDetailSource = await readFile(new URL('../../app/games/[id]/page.tsx', import.meta.url), 'utf8');
+const gamePlaySource = await readFile(new URL('../../app/games/[id]/play/page.tsx', import.meta.url), 'utf8');
 const gameRankingButtonSource = await readFile(new URL('../../components/games/GameRankingButton.tsx', import.meta.url), 'utf8');
 const snowBreakoutSource = await readFile(new URL('../../components/games/SnowBreakoutGame.tsx', import.meta.url), 'utf8');
 const rankingDialogSource = await readFile(new URL('../../components/games/SnowBreakoutRankingDialog.tsx', import.meta.url), 'utf8');
@@ -25,13 +28,36 @@ test('サイトマップに初期検証用ゲームを含めない', () => {
   assert.ok(!hrefs.includes('/games/test-game'));
 });
 
+test('公開日時前はゲームを隠し、日時到達後またはサークルテスト時に表示する', () => {
+  const game = browserGames[0];
+  assert.equal(game.publishedAt, '2026-12-24T18:00:00+09:00');
+  const justBefore = new Date('2026-12-24T17:59:59+09:00');
+  const atRelease = new Date(game.publishedAt);
+  assert.equal(isBrowserGameVisible(game, justBefore, false), false);
+  assert.equal(isBrowserGameVisible(game, atRelease, false), true);
+  assert.equal(isBrowserGameVisible(game, justBefore, true), true);
+  assert.equal(getVisibleBrowserGame('snow-breakout', justBefore, false), undefined);
+  assert.ok(getVisibleBrowserGame('snow-breakout', atRelease, false));
+  assert.ok(getVisibleBrowserGame('snow-breakout', justBefore, true));
+
+  const hiddenLinks = getVisibleSiteMapSections(justBefore, false)
+    .flatMap((section) => section.links.map((link) => link.href));
+  const publishedLinks = getVisibleSiteMapSections(atRelease, false)
+    .flatMap((section) => section.links.map((link) => link.href));
+  const testLinks = getVisibleSiteMapSections(justBefore, true)
+    .flatMap((section) => section.links.map((link) => link.href));
+  assert.ok(!hiddenLinks.includes('/games/snow-breakout'));
+  assert.ok(publishedLinks.includes('/games/snow-breakout'));
+  assert.ok(testLinks.includes('/games/snow-breakout'));
+});
+
 test('ゲーム個別ページにOGP画像をサムネイル表示する', () => {
   assert.match(gameDetailSource, /src=\{game\.ogImage\}/);
   assert.match(gameDetailSource, /browser-game-detail-thumbnail/);
 });
 
-test('ハードモード入口をボスから挑戦の下に表示し、道中から始める', () => {
-  assert.match(gameDetailSource, /ボスから挑戦[\s\S]*ハードモード/);
+test('ハードモード入口をSTARTのすぐ下に表示し、道中から始める', () => {
+  assert.match(gameDetailSource, /START\s*<\/Link>[\s\S]*?hardModeUnlocked \? \([\s\S]*?ハードモード[\s\S]*?<GameRankingButton/);
   assert.match(gameDetailSource, /\/play\?mode=hard/);
   assert.match(snowBreakoutSource, /if \(state\.hardMode\) \{\s*startRoadCountdown\(state, frameTime\)/);
 });
@@ -39,6 +65,40 @@ test('ハードモード入口をボスから挑戦の下に表示し、道中�
 test('ハードでボスから挑戦する入口はハード設定とボス開始を併用する', () => {
   assert.match(gameDetailSource, /\/play\?mode=hard&start=boss/);
   assert.match(snowBreakoutSource, /state\.debugRun = startFromBoss;\s*state\.hardMode = hardMode;/);
+});
+
+test('通常クリア後だけハードモードを解放し、未解放の直URLを閉じる', () => {
+  assert.equal(hasHardModeUnlockCookie(''), false);
+  assert.equal(hasHardModeUnlockCookie('snow-breakout-hard-unlocked=0'), false);
+  assert.equal(hasHardModeUnlockCookie('other=1; snow-breakout-hard-unlocked=1'), true);
+  assert.match(HARD_MODE_UNLOCK_COOKIE, /Path=\/games/);
+  assert.match(snowBreakoutSource, /state\.phase === 'won' && !state\.hardMode && !state\.debugRun && !hardUnlockRecordedRef\.current/);
+  assert.match(snowBreakoutSource, /state\.hardModeUnlockedNow = true;\s*document\.cookie = HARD_MODE_UNLOCK_COOKIE/);
+  assert.match(snowBreakoutSource, /ハードモードが解放されました/);
+  assert.match(gameDetailSource, /hardModeUnlocked \? \([\s\S]*?\/play\?mode=hard/);
+  assert.match(gamePlaySource, /mode === 'hard' && !isCircleTestModeEnabled\(\)[\s\S]*?HARD_MODE_UNLOCK_COOKIE_NAME/);
+});
+
+test('ボス開始は開発環境で明示的に有効化した場合だけ利用できる', () => {
+  const previousNodeEnv = process.env.NODE_ENV;
+  const previousBossDebug = process.env.NEXT_PUBLIC_CIRCLE_TEST_MODE;
+  try {
+    process.env.NODE_ENV = 'development';
+    delete process.env.NEXT_PUBLIC_CIRCLE_TEST_MODE;
+    assert.equal(isCircleTestModeEnabled(), false);
+    process.env.NEXT_PUBLIC_CIRCLE_TEST_MODE = 'true';
+    assert.equal(isCircleTestModeEnabled(), true);
+    process.env.NODE_ENV = 'production';
+    assert.equal(isCircleTestModeEnabled(), false);
+  } finally {
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    if (previousBossDebug === undefined) delete process.env.NEXT_PUBLIC_CIRCLE_TEST_MODE;
+    else process.env.NEXT_PUBLIC_CIRCLE_TEST_MODE = previousBossDebug;
+  }
+
+  assert.equal((gameDetailSource.match(/bossDebugEnabled \? \(/g) ?? []).length, 2);
+  assert.match(gamePlaySource, /start === 'boss' && !isCircleTestModeEnabled\(\)\) notFound\(\)/);
 });
 
 test('STARTボタン直下にランキングボタンと閲覧専用ダイアログを表示する', () => {

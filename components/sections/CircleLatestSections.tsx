@@ -1,6 +1,6 @@
 import { RetroPanel } from '@/components/panels/RetroPanel';
 import { CircleLatestList, type CircleLatestItem } from '@/components/sections/CircleLatestList';
-import { browserGames } from '@/data/browserGames';
+import { getVisibleBrowserGames } from '@/data/browserGames';
 import { getNewsThumbnail } from '@/data/news';
 import { getAllGoods, getAllNewsItems, getAllWorks } from '@/lib/firebase/content.server';
 
@@ -20,7 +20,7 @@ export async function CircleLatestSections() {
     title: item.title,
     image: { src: item.thumbnail || placeholderImage, alt: `${item.title}のサムネイル` },
   }));
-  const latestGames: CircleLatestItem[] = browserGames.map((game) => ({
+  const latestGames: CircleLatestItem[] = getVisibleBrowserGames().map((game) => ({
     id: game.id,
     href: `/games/${game.id}`,
     title: game.title,

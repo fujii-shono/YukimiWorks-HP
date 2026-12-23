@@ -1,13 +1,16 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { BrowserGameRenderer } from '@/components/games/BrowserGameRenderer';
-import { getBrowserGame } from '@/data/browserGames';
+import { getVisibleBrowserGame } from '@/data/browserGames';
+import { isCircleTestModeEnabled } from '@/data/themeConfig';
+import { HARD_MODE_UNLOCK_COOKIE_NAME } from '@/lib/games/snowBreakoutUnlock';
 
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const game = getBrowserGame(id);
+  const game = getVisibleBrowserGame(id);
   if (!game) return {};
 
   return {
@@ -37,8 +40,11 @@ export default async function BrowserGamePlayPage({
 }) {
   const { id } = await params;
   const { start, mode } = await searchParams;
-  const game = getBrowserGame(id);
+  const game = getVisibleBrowserGame(id);
   if (!game) notFound();
+  if (game.componentId === 'snow-breakout' && start === 'boss' && !isCircleTestModeEnabled()) notFound();
+  if (game.componentId === 'snow-breakout' && mode === 'hard' && !isCircleTestModeEnabled()
+    && (await cookies()).get(HARD_MODE_UNLOCK_COOKIE_NAME)?.value !== '1') notFound();
   const startFromBoss = game.componentId === 'snow-breakout' && start === 'boss';
   const hardMode = game.componentId === 'snow-breakout' && mode === 'hard';
 

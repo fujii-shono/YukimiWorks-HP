@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CorporateLayout } from '@/components/corporate/CorporateLayout';
 import { corporateProducts } from '@/data/corporateProducts';
-import { staticSiteMapSections, type SiteMapLink } from '@/data/siteMap';
+import { getVisibleSiteMapSections, type SiteMapLink } from '@/data/siteMap';
 import { getAllGoods, getAllNewsItems, getAllTechNotes, getAllWorks } from '@/lib/firebase/content.server';
 import { absoluteSiteUrl } from '@/lib/siteDiscovery';
 
@@ -55,7 +55,7 @@ export default async function SiteMapPage() {
       links: goods.filter((item) => !item.noIndex).map((item) => ({ href: `/goods/${item.id}`, label: item.title })),
     },
   ].filter((section) => section.links.length > 0);
-  const allSections = [...staticSiteMapSections, ...dynamicSections];
+  const allSections = [...getVisibleSiteMapSections(), ...dynamicSections];
   const allLinks = allSections.flatMap((section) => section.links);
   const jsonLd = JSON.stringify({
     '@context': 'https://schema.org',

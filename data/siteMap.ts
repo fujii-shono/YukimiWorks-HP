@@ -1,3 +1,5 @@
+import { getVisibleBrowserGames } from './browserGames.ts';
+
 export type SiteMapLink = {
   href: string;
   label: string;
@@ -53,3 +55,11 @@ export const staticSiteMapSections: SiteMapSection[] = [
     ],
   },
 ];
+
+export function getVisibleSiteMapSections(now = new Date(), circleTestMode?: boolean): SiteMapSection[] {
+  const visibleGamePaths = new Set(getVisibleBrowserGames(now, circleTestMode).map((game) => `/games/${game.id}`));
+  return staticSiteMapSections.map((section) => ({
+    ...section,
+    links: section.links.filter((link) => !link.href.startsWith('/games/') || visibleGamePaths.has(link.href)),
+  }));
+}

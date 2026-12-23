@@ -5054,3 +5054,35 @@
 - 影響範囲：チケット表示・購入可否、コイン残高、サンタ・クレースのリトライとランキング、Stripe Webhook、既存の旧planデータ。
 - 検証方法：有効期間の境界とイベント処理のテスト、全体テスト、lint、型チェック、build、差分確認。Stripe実決済とブラウザは環境・許可が整う場合のみ。
 - 懸念点：既存の期間終了日時がないStripe契約はWebhookで期限が反映されるまで有効性を証明できない。旧planの権利は移行互換性を別途考慮する。
+
+---
+
+# サンタ・クレースの挑戦：ボス開始の開発専用化
+
+- 対応する仕様：`SPEC.md` のゲーム個別ページ、通常・ハードのボス開始、デバッグ記録の扱い。今回の依頼に従い、2つのデバッグ入口を本番で閉じる。
+- 実装方針：既存のデバッグ用環境変数は用途が異なるため、サークル共通の`NEXT_PUBLIC_CIRCLE_TEST_MODE=true` と開発環境の両方を条件にする。既存のテーマ・イベント用デバッグ表示にも適用し、ボタン表示と直接URLの判定に同じ関数を使う。フラグ未設定時は直接URLを404にする。ゲーム本体のデバッグ開始処理は残す。
+- 変更予定ファイル：`data/themeConfig.ts`（共通条件とテーマ・イベントのデバッグ表示）、`app/games/[id]/page.tsx`（ボタン）、`app/games/[id]/play/page.tsx`（直接URL）、`.env.example` と `.env.local` と `README.md`（設定方法）、`SPEC.md`（公開条件）、`tests/games/public-games.test.mjs`（回帰テスト）。
+- 影響範囲：通常・ハードのボス開始入口のみ。通常START、ハード道中、ランキングは維持する。
+- 検証方法：関連テスト、lint、型チェック、production build、差分確認。ブラウザ確認は `AGENTS.md` の事前許可が必要なため未実施とする。
+- 懸念点・制約：開発環境でもフラグがなければボス開始は使えない。
+
+---
+
+# サンタ・クレースの挑戦：公開日による表示制御
+
+- 対応する仕様：`SPEC.md` のブラウザゲーム公開範囲と、日本時間2026年12月24日18:00以前の非表示。`NEXT_PUBLIC_CIRCLE_TEST_MODE=true` のローカル開発は公開前も表示する。
+- 実装方針：ゲーム定義に日本時間の公開日時を設定し、共通の公開判定を一覧、サークルトップ、サイトマップ、個別・プレイの直接URLへ適用する。日時の境界はサーバーの現在時刻で判定し、静的生成による公開状態の固定を避ける。
+- 変更予定ファイル：`data/browserGames.ts`（公開日時と判定）、`app/games/page.tsx`、`components/sections/CircleLatestSections.tsx`、`app/games/[id]/page.tsx`、`app/games/[id]/play/page.tsx`、`data/siteMap.ts`、`app/sitemap.ts`、`app/sitemap/page.tsx`、`SPEC.md`、`tests/games/public-games.test.mjs`。
+- 影響範囲：サークルトップのゲーム欄、ゲーム一覧、個別・プレイURL、HTML/XMLサイトマップと構造化データ。通常の公開後のゲーム動作は維持する。
+- 検証方法：公開日時の直前・直後とテストモードのテスト、ゲーム系テスト、lint、型チェック、production build、差分確認。
+- 未確定事項：なし。
+# サンタ・クレースの挑戦：通常クリア後のハードモード解放
+
+- 対応する仕様：通常モードをクリアした時だけ「ハードモードが解放されました」をクリア画面に表示し、ゲーム個別ページのSTARTより下へハードモード入口を追加する。デバッグ開始は解放対象外とする。
+- 実装方針：通常クリアでブラウザのCookieへ解放状態を保存する。ゲーム個別ページのボタン表示とハードモード直URLの判定に同じCookieを使う。サークルテストモードでは未解放でもハードを試せるようにする。ハードモードボタンはSTARTのすぐ下に置き、ランキングはその下に配置する。
+- 変更予定ファイル：`lib/games/snowBreakoutUnlock.ts`（解放状態）、`components/games/SnowBreakoutGame.tsx`（クリア時の表示・保存）、`app/games/[id]/page.tsx`（ボタン）、`app/games/[id]/play/page.tsx`（直URL）、`SPEC.md`（仕様）、`tests/games/public-games.test.mjs`（回帰テスト）。
+- 影響範囲：通常クリア画面とハードモード導線。既存の操作方法選択、通常START、ランキング登録は維持する。
+- 検証方法：関連テスト、ゲーム系テスト、lint、型チェック、production build、差分確認。
+- 懸念点：Cookieを消すと同じブラウザの解放記録も消える。アカウント間の同期は今回の仕様に含まれない。
+
+---

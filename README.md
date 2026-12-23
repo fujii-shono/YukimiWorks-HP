@@ -62,6 +62,10 @@ STRIPE_PURCHASE_WEBHOOK_SECRET=whsec_xxxxxxxxxxxx
 
 Firebase のブラウザ用設定値は Firebase Console の「プロジェクトの設定 > マイアプリ > SDK の設定と構成」で確認できます。Firebase Web API key はブラウザへ配布される識別情報であり、管理者権限を与える秘密鍵ではありません。データの保護は、このリポジトリの `firestore.rules` と `storage.rules` で行います。
 
+サークルサイトのデバッグ表示は、開発環境で `.env.local` に `NEXT_PUBLIC_CIRCLE_TEST_MODE=true` を設定した場合だけ有効です。時間帯・イベントのデバッグメニューと、サンタ・クレースの「ボスから挑戦」「ハードでボスから挑戦」が利用できます。未設定または本番環境ではボス開始の直接URLも404になります。設定を変えた場合は開発サーバーを再起動してください。
+
+「サンタ・クレースの挑戦」は日本時間の2026年12月24日18:00に公開します。それ以前はサークルトップ、ゲーム一覧、サイトマップに表示せず、個別ページとプレイページも404にします。ローカル開発で `NEXT_PUBLIC_CIRCLE_TEST_MODE=true` の場合は公開前でも確認できます。
+
 ## Firebase ローカルテスト
 
 Firebase プロジェクトをまだ作成していなくても、Authentication、Firestore、Storage を Local Emulator Suite で確認できます。Java 21 以降が必要です。`npm run dev` では、Firebase関連の環境変数が未設定でも自動的にLocal Emulator Suiteへ接続します。
@@ -265,10 +269,17 @@ Stripe 側の募金用Webhook endpointは `/api/bokin/webhook` に設定し、`c
 Stripe 側の購入用Webhook endpointは `/api/account/webhook` に設定し、次のイベントを送信してください。
 
 - `checkout.session.completed`
+- `customer.subscription.created`
 - `customer.subscription.updated`
 - `customer.subscription.deleted`
 - `invoice.paid`
 - `invoice.payment_failed`
+
+ローカルのStripe CLIでも上記のイベントを転送します。
+
+```sh
+stripe listen --events checkout.session.completed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed --forward-to http://localhost:3000/api/account/webhook
+```
 
 `NEXT_PUBLIC_STRIPE_PURCHASE_DEBUG=true` の間はStripeへ接続せず、サーバー側で即時に購入状態を反映します。Stripeサンドボックスを試すときはPrice IDと `STRIPE_PURCHASE_WEBHOOK_SECRET` を設定し、このフラグを `false` にします。
 StripeのCustomer Portalも有効化してください。チケット契約中は設定モーダルの「契約内容・解約を管理」からStripeの管理画面を開けます。

@@ -13,4 +13,3 @@ export const corporateProposalDestinations = [
 export const corporateProposalDestinationPaths = new Set<string>(
   corporateProposalDestinations.map((destination) => destination.path),
 );
-

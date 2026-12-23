@@ -65,4 +65,3 @@ export async function HEAD(request: Request, { params }: { params: Promise<{ slu
   const { slug } = await params;
   return resolveProposal(request, slug);
 }
-

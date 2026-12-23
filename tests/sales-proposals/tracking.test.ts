@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-// @ts-expect-error Nodeの型除去実行でTypeScriptソースを直接テストするため拡張子が必要。
 import { isAutomatedProposalRequest, isShortIntervalProposalAccess, proposalAccessStatus } from '../../lib/sales-proposals/tracking.ts';
-// @ts-expect-error Nodeの型除去実行でTypeScriptソースを直接テストするため拡張子が必要。
 import { filterAndGroupSalesProposals, type SalesProposalRecord } from '../../lib/sales-proposals/types.ts';
 
 test('アクセス回数を3段階の表示状態へ変換する', () => {
@@ -53,4 +51,3 @@ test('有効なリンクのみ表示で無効化済みを除外する', () => {
   });
   assert.deepEqual(groups.map((group) => group.companyName), ['雪見商事']);
 });
-

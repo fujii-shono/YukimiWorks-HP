@@ -284,4 +284,3 @@ export async function recordSalesProposalAccess(id: string, now = Timestamp.now(
     return true;
   });
 }
-

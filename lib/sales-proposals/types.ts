@@ -54,4 +54,3 @@ export function filterAndGroupSalesProposals(proposals: SalesProposalRecord[], f
     }))
     .sort((left, right) => right.links[0].updatedAt.localeCompare(left.links[0].updatedAt));
 }
-

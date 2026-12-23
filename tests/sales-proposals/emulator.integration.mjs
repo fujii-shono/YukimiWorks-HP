@@ -183,4 +183,3 @@ assert.equal((await api('/api/sales-proposals', admin.idToken, {
 })).status, 201, '削除後は同じ会社へ再発行できる');
 
 console.log('営業リンクのEmulator統合テストが成功しました。');
-

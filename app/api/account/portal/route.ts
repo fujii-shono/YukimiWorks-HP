@@ -30,7 +30,7 @@ export async function POST(request: Request) {
 
     const params = new URLSearchParams({
       customer: customerId,
-      return_url: `${getRequestOrigin(request)}/?purchase=portal-return`,
+      return_url: `${getRequestOrigin(request)}/circle?purchase=portal-return`,
     });
     const response = await fetch('https://api.stripe.com/v1/billing_portal/sessions', {
       method: 'POST',

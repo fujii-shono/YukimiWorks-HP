@@ -40,4 +40,3 @@ export function CorporateAdminLink({ mobile = false }: { mobile?: boolean }) {
     </details>
   );
 }
-

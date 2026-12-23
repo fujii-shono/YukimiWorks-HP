@@ -22,10 +22,12 @@ export type SiteUser = {
   plan: UserPlan;
   tickets: UserTicket[];
   coins: number;
+  snowBreakoutPurchased?: boolean;
   purchasedWorkIds: string[];
   role: UserRole;
   backAlleyConfirmed: boolean;
   adultConfirmed: boolean;
+  snowBreakoutControlsUnlockedAt?: Timestamp;
   stripeCustomerId?: string;
   stripeSubscriptions?: Partial<Record<UserTicket, StripeSubscriptionState>>;
   createdAt?: Timestamp;

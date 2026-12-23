@@ -9,7 +9,7 @@
     "firebase:cleanup": "node scripts/stop-firebase-emulators.mjs",
     "firebase:seed:bunny": "node scripts/register-bunny-r18.mjs --emulator",
     "firebase:publish:bunny": "node --env-file=.env.firebase-production scripts/register-bunny-r18.mjs --production",
-    "firebase:deploy:rules": "firebase deploy --only firestore:rules,storage",
+    "firebase:deploy:rules": "firebase deploy --only firestore:rules,firestore:indexes,storage",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",

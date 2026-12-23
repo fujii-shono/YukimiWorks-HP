@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  GAME_RANKING_MODES,
+  GAME_RANKING_COIN_COST,
+  GAME_RETRY_COIN_COST,
+  getGameRankingKey,
+  getGameRankingMode,
+  getPersonalGameRankingPosition,
+  normalizeRankingDisplayName,
+} from '../../lib/games/rankings.ts';
+import { verifySubmittedGameReplay } from '../../lib/games/rankingVerification.server.ts';
+import { issueGameRunTicket, verifyGameRunTicket } from '../../lib/games/rankingTickets.server.ts';
+
+const normal = GAME_RANKING_MODES.snowBreakoutNormal;
+
+function validReplay(overrides = {}) {
+  return {
+    gameId: normal.gameId,
+    modeId: normal.modeId,
+    rulesVersion: normal.rulesVersion,
+    score: 1011,
+    clearTimeMs: 90_000,
+    scoreEvents: [
+      { atMs: 65_000, value: 10 },
+      { atMs: 70_000, value: 1 },
+      { atMs: 89_000, value: 1000 },
+    ],
+    pointerSamples: [
+      { atMs: 100, x: 270, y: 700 },
+      { atMs: 500, x: 280, y: 690 },
+    ],
+    debugRun: false,
+    ...overrides,
+  };
+}
+
+test('ランキングはゲーム・モード・ルール版で分離する', () => {
+  assert.equal(GAME_RANKING_COIN_COST, 3);
+  assert.equal(GAME_RETRY_COIN_COST, 1);
+  assert.equal(getGameRankingKey('snow-breakout', 'normal', '1'), 'snow-breakout__normal__v1');
+  assert.equal(getGameRankingKey('snow-breakout', 'hard', '1'), 'snow-breakout__hard__v1');
+  assert.equal(getGameRankingMode(normal.gameId, normal.modeId, normal.rulesVersion)?.label, '通常モード');
+  assert.equal(getGameRankingMode(normal.gameId, 'hard', normal.rulesVersion)?.label, 'ハードモード');
+  assert.notEqual(getGameRankingKey(normal.gameId, 'hard', normal.rulesVersion), getGameRankingKey(normal.gameId, normal.modeId, normal.rulesVersion));
+});
+test('run ticketはモードを署名し、改ざんされた署名を拒否する', () => {
+  const ticket = issueGameRunTicket(normal.gameId, normal.modeId, normal.rulesVersion);
+  assert.equal(verifyGameRunTicket(ticket.token)?.runId, ticket.runId);
+  assert.equal(verifyGameRunTicket(`${ticket.token.slice(0, -1)}x`), null);
+});
+
+test('本人の順位は高スコアと同スコアの高速記録から求める', () => {
+  assert.equal(getPersonalGameRankingPosition(3, [80_000, 90_000, 100_000], 90_000), 5);
+  assert.equal(getPersonalGameRankingPosition(0, [90_000, 90_000], 90_000), 1);
+});
+
+test('ランキング名は正規化し、空文字と31文字以上を拒否する', () => {
+  assert.equal(normalizeRankingDisplayName('  ｙｕｋｉｍｉ  '), 'yukimi');
+  assert.equal(normalizeRankingDisplayName('   '), null);
+  assert.equal(normalizeRankingDisplayName('a'.repeat(31)), null);
+});
+
+test('加点履歴からスコアを再計算する', () => {
+  assert.deepEqual(verifySubmittedGameReplay(validReplay())?.score, 1011);
+  assert.deepEqual(verifySubmittedGameReplay(validReplay({ modeId: 'hard' }))?.score, 1011);
+  assert.equal(verifySubmittedGameReplay(validReplay({ score: 9999 })), null);
+});
+
+test('デバッグ記録、ボス撃破のない記録、座標範囲外を拒否する', () => {
+  assert.equal(verifySubmittedGameReplay(validReplay({ debugRun: true })), null);
+  assert.equal(verifySubmittedGameReplay(validReplay({ score: 11, scoreEvents: validReplay().scoreEvents.slice(0, 2) })), null);
+  assert.equal(verifySubmittedGameReplay(validReplay({ pointerSamples: [{ atMs: 100, x: 541, y: 700 }] })), null);
+});

@@ -9,9 +9,9 @@ import {
 } from 'firebase/auth';
 import { doc, getDoc, onSnapshot, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import type { AccountPurchaseProduct } from '@/lib/accountPurchaseProducts';
+import { getStoredTickets, type AccountPurchaseProduct } from '@/lib/accountPurchaseProducts';
 import { getFirebaseServices, isFirebaseConfigured } from '@/lib/firebase/client';
-import type { SiteUser, UserTicket } from '@/lib/firebase/types';
+import type { SiteUser } from '@/lib/firebase/types';
 
 const FIREBASE_INITIALIZATION_TIMEOUT_MS = 10_000;
 
@@ -30,7 +30,7 @@ type AuthContextValue = {
   updateDisplayName: (displayName: string) => Promise<void>;
   updateBackAlleyConfirmation: (confirmed: boolean) => Promise<void>;
   updateAdultConfirmation: (confirmed: boolean) => Promise<void>;
-  purchaseProduct: (product: AccountPurchaseProduct) => Promise<'debug' | 'redirect'>;
+  purchaseProduct: (product: AccountPurchaseProduct, returnTo?: string) => Promise<'debug' | 'redirect'>;
   openBillingPortal: () => Promise<void>;
 };
 
@@ -43,21 +43,24 @@ function parseSiteUser(value: unknown): SiteUser | null {
     typeof candidate.displayName === 'string' &&
     (candidate.plan === 'none' || candidate.plan === 'blue' || candidate.plan === 'night') &&
     typeof candidate.coins === 'number' &&
+    (candidate.snowBreakoutPurchased === undefined || typeof candidate.snowBreakoutPurchased === 'boolean') &&
     Array.isArray(candidate.purchasedWorkIds) &&
     (candidate.role === 'user' || candidate.role === 'admin') &&
+    (candidate.snowBreakoutControlsUnlockedAt === undefined || (
+      typeof candidate.snowBreakoutControlsUnlockedAt === 'object' &&
+      candidate.snowBreakoutControlsUnlockedAt !== null &&
+      'toMillis' in candidate.snowBreakoutControlsUnlockedAt &&
+      typeof candidate.snowBreakoutControlsUnlockedAt.toMillis === 'function'
+    )) &&
     (candidate.tickets === undefined ||
       (Array.isArray(candidate.tickets) && candidate.tickets.every((ticket) => ticket === 'blue' || ticket === 'night')));
   if (!valid) return null;
-
-  const tickets = new Set<UserTicket>(candidate.tickets || []);
-  // 既存ユーザーの plan は移行せず、表示時だけチケット所持状態として引き継ぐ。
-  if (candidate.plan === 'blue' || candidate.plan === 'night') tickets.add(candidate.plan);
 
   return {
     ...candidate,
     backAlleyConfirmed: candidate.backAlleyConfirmed === true,
     adultConfirmed: candidate.adultConfirmed === true,
-    tickets: [...tickets],
+    tickets: getStoredTickets(candidate as Record<string, unknown>),
   } as SiteUser;
 }
 
@@ -103,56 +106,80 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const timer = window.setInterval(() => {
+      setProfile((current) => {
+        if (!current) return current;
+        const tickets = getStoredTickets(current);
+        return tickets.length === current.tickets.length && tickets.every((ticket, index) => ticket === current.tickets[index])
+          ? current
+          : { ...current, tickets };
+      });
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
     let active = true;
     let receivedState = false;
     let unsubscribe = () => {};
+    let initializationTimer = 0;
     const timeout = window.setTimeout(() => {
       if (!active || receivedState) return;
       setLoading(false);
       setError('ログイン状態を確認できませんでした。通信状態を確認して、もう一度お試しください。');
     }, FIREBASE_INITIALIZATION_TIMEOUT_MS);
 
-    try {
-      const services = getFirebaseServices();
-      if (!services) {
+    const initializeFirebase = () => {
+      if (!active) return;
+      try {
+        const services = getFirebaseServices();
+        if (!services) {
+          window.clearTimeout(timeout);
+          setLoading(false);
+          setAuthResolved(true);
+          setProfileResolved(true);
+          return;
+        }
+
+        unsubscribe = onAuthStateChanged(
+          services.auth,
+          (user) => {
+            if (!active) return;
+            receivedState = true;
+            window.clearTimeout(timeout);
+            setFirebaseUser(user);
+            setProfile(null);
+            setAuthResolved(true);
+            setProfileResolved(!user);
+            setProfileLoading(Boolean(user));
+            setError(null);
+            setLoading(false);
+          },
+          () => {
+            if (!active) return;
+            receivedState = true;
+            window.clearTimeout(timeout);
+            setLoading(false);
+            setError('ログイン状態を確認できませんでした。通信状態を確認して、もう一度お試しください。');
+          },
+        );
+      } catch {
         window.clearTimeout(timeout);
         setLoading(false);
-        setAuthResolved(true);
-        setProfileResolved(true);
-        return () => { active = false; };
+        setError('ログイン機能を初期化できませんでした。通信状態を確認して、もう一度お試しください。');
       }
+    };
 
-      unsubscribe = onAuthStateChanged(
-        services.auth,
-        (user) => {
-          if (!active) return;
-          receivedState = true;
-          window.clearTimeout(timeout);
-          setFirebaseUser(user);
-          setProfile(null);
-          setAuthResolved(true);
-          setProfileResolved(!user);
-          setProfileLoading(Boolean(user));
-          setError(null);
-          setLoading(false);
-        },
-        () => {
-          if (!active) return;
-          receivedState = true;
-          window.clearTimeout(timeout);
-          setLoading(false);
-          setError('ログイン状態を確認できませんでした。通信状態を確認して、もう一度お試しください。');
-        },
-      );
-    } catch {
-      window.clearTimeout(timeout);
-      setLoading(false);
-      setError('ログイン機能を初期化できませんでした。通信状態を確認して、もう一度お試しください。');
+    if (window.location.pathname.startsWith('/games/')) {
+      initializationTimer = window.setTimeout(initializeFirebase, 250);
+    } else {
+      initializeFirebase();
     }
 
     return () => {
       active = false;
       window.clearTimeout(timeout);
+      window.clearTimeout(initializationTimer);
       unsubscribe();
     };
   }, []);
@@ -282,7 +309,7 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
   }, [firebaseUser]);
 
   const purchaseProduct = useCallback(
-    async (product: AccountPurchaseProduct) => {
+    async (product: AccountPurchaseProduct, returnTo?: string) => {
       const services = getFirebaseServices();
       if (!services || !firebaseUser) throw new Error('ログインが必要です。');
 
@@ -292,7 +319,7 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
           Authorization: `Bearer ${await firebaseUser.getIdToken()}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ product }),
+        body: JSON.stringify({ product, returnTo }),
       });
       const result = (await response.json()) as { debug?: boolean; url?: string; error?: string };
       if (!response.ok) throw new Error(result.error || '購入処理に失敗しました。');

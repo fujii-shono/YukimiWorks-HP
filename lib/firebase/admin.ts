@@ -65,9 +65,14 @@ export async function requireFirebaseUser(request: Request) {
   const idToken = authorization.slice('Bearer '.length).trim();
   if (!idToken) throw new Error('AUTH_REQUIRED');
 
-  const { auth, db } = getFirebaseAdminServices();
-  const decodedToken = await auth.verifyIdToken(idToken);
-  return decodedToken;
+  const { auth } = getFirebaseAdminServices();
+  try {
+    return await auth.verifyIdToken(idToken);
+  } catch (error) {
+    const code = typeof error === 'object' && error && 'code' in error ? String(error.code) : '';
+    if (code.startsWith('auth/')) throw new Error('AUTH_REQUIRED');
+    throw error;
+  }
 }
 
 export async function requireFirebaseAdmin(request: Request) {

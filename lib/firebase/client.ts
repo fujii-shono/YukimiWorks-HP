@@ -28,6 +28,14 @@ const useEmulators =
 let cachedServices: FirebaseServices | null | undefined;
 let emulatorsConnected = false;
 
+function getFirebaseEmulatorHost() {
+  const configuredHost = process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_HOST?.trim();
+  if (configuredHost) return configuredHost;
+
+  // LAN端末から開発サーバーを開いた場合も、そのサーバー上のEmulatorへ接続する。
+  return typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : '127.0.0.1';
+}
+
 function getFirebaseConfig(): FirebaseOptions | null {
   const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
   const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
@@ -89,9 +97,10 @@ export function getFirebaseServices(): FirebaseServices | null {
   };
 
   if (useEmulators && !emulatorsConnected) {
-    connectAuthEmulator(services.auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-    connectFirestoreEmulator(services.db, '127.0.0.1', 8080);
-    connectStorageEmulator(services.storage, '127.0.0.1', 9199);
+    const emulatorHost = getFirebaseEmulatorHost();
+    connectAuthEmulator(services.auth, `http://${emulatorHost}:9099`, { disableWarnings: true });
+    connectFirestoreEmulator(services.db, emulatorHost, 8080);
+    connectStorageEmulator(services.storage, emulatorHost, 9199);
     emulatorsConnected = true;
   }
 

@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-// @ts-expect-error Nodeの型除去実行でTypeScriptソースを直接テストするため拡張子が必要。
 import { readSalesPdfUpload, SALES_PDF_MAX_BYTES, SalesPdfInputError } from '../../lib/sales-proposals/pdf.ts';
 
 function request(body: BodyInit, contentType = 'application/pdf') {

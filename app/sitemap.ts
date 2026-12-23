@@ -1,6 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { corporateProducts } from '@/data/corporateProducts';
-import { staticSiteMapSections } from '@/data/siteMap';
+import { getVisibleSiteMapSections } from '@/data/siteMap';
 import { getAllGoods, getAllNewsItems, getAllTechNotes, getAllWorks } from '@/lib/firebase/content.server';
 import { absoluteSiteUrl } from '@/lib/siteDiscovery';
 
@@ -14,7 +14,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     getAllGoods(),
   ]);
 
-  const staticEntries: MetadataRoute.Sitemap = staticSiteMapSections
+  const staticEntries: MetadataRoute.Sitemap = getVisibleSiteMapSections()
     .flatMap((section) => section.links)
     .map((item) => ({
       url: absoluteSiteUrl(item.href),

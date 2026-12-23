@@ -21,19 +21,30 @@ function jsonError(message: string, status: number) {
   return NextResponse.json({ error: message }, { status });
 }
 
+function safeReturnPath(value: unknown) {
+  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') ? value : '/circle';
+}
+
+function withPurchaseResult(path: string, result: 'success' | 'canceled') {
+  const url = new URL(path, 'https://local.invalid');
+  url.searchParams.set('purchase', result);
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
 export async function POST(request: Request) {
   try {
     const decodedToken = await requireFirebaseUser(request);
-    const body = (await request.json()) as { product?: unknown };
+    const body = (await request.json()) as { product?: unknown; returnTo?: unknown };
     if (!isAccountPurchaseProduct(body.product)) return jsonError('商品が正しくありません。', 400);
 
     const product = body.product;
+    const returnTo = safeReturnPath(body.returnTo);
     const definition = ACCOUNT_PURCHASE_PRODUCTS[product];
     const { db } = getFirebaseAdminServices();
     const userRef = db.collection('users').doc(decodedToken.uid);
     const userSnapshot = await userRef.get();
     const userData = userSnapshot.data();
-    if (!userSnapshot.exists || !userData || userData.role !== 'user') return jsonError('購入できるユーザー情報がありません。', 403);
+    if (!userSnapshot.exists || !userData || !['user', 'admin'].includes(userData.role)) return jsonError('購入できるユーザー情報がありません。', 403);
 
     const ticket = 'ticket' in definition ? definition.ticket : null;
     if (ticket && getStoredTickets(userData).includes(ticket)) return jsonError('このチケットは購入済みです。', 409);
@@ -50,11 +61,29 @@ export async function POST(request: Request) {
       return jsonError('Stripeの購入設定が完了していません。', 503);
     }
 
+    if (ticket) {
+      const priceResponse = await fetch(`https://api.stripe.com/v1/prices/${encodeURIComponent(priceId)}`, {
+        headers: { Authorization: `Bearer ${secretKey}` },
+        cache: 'no-store',
+      });
+      const price = await priceResponse.json() as {
+        active?: boolean;
+        currency?: string;
+        unit_amount?: number;
+        recurring?: { interval?: string; interval_count?: number };
+      };
+      if (!priceResponse.ok || price.active !== true || price.currency !== 'jpy' ||
+          price.unit_amount !== ('yenAmount' in definition ? definition.yenAmount : null) ||
+          price.recurring?.interval !== 'month' || price.recurring.interval_count !== 1) {
+        return jsonError('チケットの月額料金設定を確認できませんでした。', 503);
+      }
+    }
+
     const origin = getRequestOrigin(request);
     const params = new URLSearchParams({
       mode: definition.mode,
-      success_url: `${origin}/?purchase=success`,
-      cancel_url: `${origin}/?purchase=canceled`,
+      success_url: `${origin}${withPurchaseResult(returnTo, 'success')}`,
+      cancel_url: `${origin}${withPurchaseResult(returnTo, 'canceled')}`,
       client_reference_id: decodedToken.uid,
       'payment_method_types[0]': 'card',
       'line_items[0][price]': priceId,

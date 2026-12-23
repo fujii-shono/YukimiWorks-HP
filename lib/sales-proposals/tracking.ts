@@ -26,4 +26,3 @@ export function proposalAccessStatus(accessCount: number): SalesProposalViewStat
   if (accessCount === 1) return 'once';
   return 'likely-viewed';
 }
-

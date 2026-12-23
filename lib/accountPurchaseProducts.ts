@@ -19,6 +19,7 @@ export const ACCOUNT_PURCHASE_PRODUCTS = {
     priceEnvironmentKey: 'STRIPE_PRICE_BLUE_TICKET',
     ticket: 'blue',
     coinAmount: 30,
+    yenAmount: 500,
   },
   'night-ticket': {
     label: '夜チケット',
@@ -26,6 +27,7 @@ export const ACCOUNT_PURCHASE_PRODUCTS = {
     priceEnvironmentKey: 'STRIPE_PRICE_NIGHT_TICKET',
     ticket: 'night',
     coinAmount: 0,
+    yenAmount: 1000,
   },
 } as const satisfies Record<
   string,
@@ -35,6 +37,7 @@ export const ACCOUNT_PURCHASE_PRODUCTS = {
     priceEnvironmentKey: string;
     coinAmount: number;
     ticket?: UserTicket;
+    yenAmount?: number;
   }
 >;
 
@@ -44,12 +47,29 @@ export function isAccountPurchaseProduct(value: unknown): value is AccountPurcha
   return typeof value === 'string' && value in ACCOUNT_PURCHASE_PRODUCTS;
 }
 
-export function getStoredTickets(data: Record<string, unknown>) {
-  const tickets = Array.isArray(data.tickets)
-    ? data.tickets.filter((ticket): ticket is UserTicket => ticket === 'blue' || ticket === 'night')
-    : [];
+export function subscriptionPeriodEnd(subscription: {
+  current_period_end?: number;
+  items?: { data?: Array<{ current_period_end?: number }> };
+}) {
+  const itemEnds = subscription.items?.data?.map((item) => item.current_period_end).filter((end): end is number => typeof end === 'number') || [];
+  return itemEnds.length > 0 ? Math.max(...itemEnds) : subscription.current_period_end || null;
+}
 
-  const plan = data.plan;
-  if ((plan === 'blue' || plan === 'night') && !tickets.includes(plan)) tickets.push(plan);
-  return tickets;
+export function hasActiveTicket(data: Record<string, unknown>, ticket: UserTicket, nowSeconds = Date.now() / 1000) {
+  const subscriptions = data.stripeSubscriptions;
+  const subscription = subscriptions && typeof subscriptions === 'object'
+    ? (subscriptions as Record<string, unknown>)[ticket]
+    : null;
+  if (subscription && typeof subscription === 'object') {
+    const state = subscription as Record<string, unknown>;
+    return (state.status === 'active' || state.status === 'trialing')
+      && typeof state.currentPeriodEnd === 'number'
+      && state.currentPeriodEnd > nowSeconds;
+  }
+  // 旧planはStripe契約情報のない手動付与データとして維持する。
+  return data.plan === ticket;
+}
+
+export function getStoredTickets(data: Record<string, unknown>, nowSeconds = Date.now() / 1000): UserTicket[] {
+  return (['blue', 'night'] as const).filter((ticket) => hasActiveTicket(data, ticket, nowSeconds));
 }

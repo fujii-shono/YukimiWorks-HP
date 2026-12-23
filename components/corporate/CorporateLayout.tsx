@@ -1,5 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
+import { CorporateAdminLink } from '@/components/corporate/CorporateAdminLink';
 
 const navigation = [
   { href: '/#business', label: '事業内容' },
@@ -32,11 +33,13 @@ export function CorporateLayout({ children }: { children: React.ReactNode }) {
             <Link href="/contact" className="corporate-nav-cta">
               お問い合わせ
             </Link>
+            <CorporateAdminLink />
           </nav>
           <div className="corporate-mobile-header-actions">
             <Link href="/contact" className="corporate-mobile-contact">
               お問い合わせ
             </Link>
+            <CorporateAdminLink mobile />
             <details className="corporate-mobile-menu">
               <summary>
                 <span className="corporate-hamburger-icon" aria-hidden="true">

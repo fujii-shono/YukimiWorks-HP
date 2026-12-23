@@ -431,6 +431,15 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // 営業データはAdmin SDKを使う管理APIと専用配信ルートからだけ操作する。
+    match /salesProposals/{proposalId} {
+      allow read, write: if false;
+    }
+
+    match /salesProposalCompanies/{companyId} {
+      allow read, write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

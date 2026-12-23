@@ -1,3 +1,62 @@
+# 2026年12月23日 PORTLINKのクリエイター向け紹介更新
+
+- **対応仕様**: 企業トップと自社プロダクト一覧の紹介、既存の `/products/fanport` 個別LPを連動させ、作品発信のための同時投稿・予約・透かし・ポートフォリオを案内する。
+- **実装**: `data/corporateProducts.ts` のPORTLINK製品データを正本とし、個別LPテンプレートで正式なCTAと連携条件を任意表示する。既存の会社デザイン、サムネイル、製品ID、対応SNSの順序、カテゴリ表示を維持する。
+- **対象ファイル**: `SPEC.md`、`plan.md`、`data/corporateProducts.ts`、`app/products/[id]/page.tsx`。既存共通ボタンを使用し、他製品の設定と挙動は変えない。
+- **検証**: lint、TypeScript、production build、許可された範囲でPC/SPの一覧・個別LP、正式利用先リンク、メタデータ、MEGA製作所の非変更を確認する。
+- **制約**: 紹介動画の素材と構成は未承認のため追加しない。公開環境への反映は別承認後に実施する。
+
+---
+
+# 会社HPとサークルのデザイン分離・会社フォームの選択欄
+
+- `AGENTS.md` と `SPEC.md` からサイト別の基準を参照し、サークル側のゲーム内canvasを対象外にする。
+- 会社側の問い合わせと営業リンク管理の選択欄を、`components/corporate/CorporateSelect.tsx` と会社範囲のCSSで統一する。選択肢・送信値・営業リンクの機能やAPIは変えない。
+- 変更ファイルのlint・型・差分を確認する。実ブラウザ確認には既存ルールどおり事前許可が必要。全テスト・本番ビルドはこの変更の対象外。
+
+---
+
+## 2026年12月17日 企業プロダクトの整理とMEGA製作所画像更新
+
+### 対応する仕様
+
+- 会社HPの企業プロダクトから「AIphone AI電話代行」と「社内文書検索システム（OCR + ローカルLLM）」を削除する
+- 企業プロダクトは「同時SNS投稿ツール PORTLINK」と「MEGA製作所」の2件とする
+- MEGA製作所のサムネイルと個別LPで、支給されたWebP画像を使用する
+
+### 実装方針
+
+- `data/corporateProducts.ts`を正本とし、2製品のデータを削除することで、企業トップ、一覧、個別LP、サイトマップ、営業リンク候補、`llms.txt`からも一貫して除外する
+- 削除した製品IDは静的生成対象から外れ、個別URLのデータ参照時は404とする
+- MEGA製作所は支給ファイルを`public/products/`に配置し、寸法もデータに反映する
+- 削除した製品専用の未参照画像も削除する
+
+### 変更予定のファイルと理由
+
+- `SPEC.md`, `plan.md` — 製品数、表示対象、MEGA製作所の画像仕様を更新する
+- `data/corporateProducts.ts` — 削除対象の製品データを削除し、MEGA製作所の画像参照と寸法を更新する
+- `public/products/mega-factory-og.webp` — 支給されたMEGA製作所画像を配置する
+- `public/products/ai-reception-thumbnail.png`, `public/products/aiphone-history-thumbnail.png`, `public/products/local-llm-search-thumbnail.png`, `public/products/mega-factory-thumbnail.png` — 削除製品用と差し替え前の不要画像を削除する
+
+### 影響範囲
+
+- 企業トップと`/products`の一覧、`/products/[id]`の個別LPとメタデータ
+- HTMLサイトマップ、XMLサイトマップ、`llms.txt`、営業リンクの遷移先候補
+- サークル側の作品データと、「かかりつけ開発室」の一般的な開発事例は変更しない
+
+### 検証方法
+
+- 削除対象の名称・ID・画像参照が運用コードに残っていないことを検索する
+- 支給WebPの形式、寸法、ファイル容量を確認する
+- `npm run lint`、`npx tsc --noEmit --incremental false`、`npm run build`を実行する
+- ブラウザ確認は事前許可が必要なため、許可がない場合は未実施とする
+
+### 懸念点・制約
+
+- 削除対象の旧個別URLに専用のリダイレクトは追加せず、既存の個別LPのデータ参照仕様により404とする
+
+---
+
 # モード別ランキング表示
 
 - 対応する仕様：`SPEC.md` のモード別ランキングとゲーム個別ページの閲覧導線。
@@ -5084,5 +5143,66 @@
 - 影響範囲：通常クリア画面とハードモード導線。既存の操作方法選択、通常START、ランキング登録は維持する。
 - 検証方法：関連テスト、ゲーム系テスト、lint、型チェック、production build、差分確認。
 - 懸念点：Cookieを消すと同じブラウザの解放記録も消える。アカウント間の同期は今回の仕様に含まれない。
+
+---
+
+---
+
+# 営業リンク管理
+
+## 対応する仕様
+
+- サークル側のFirebase Authenticationと`users/{uid}.role == "admin"`を共用する
+- 会社ヘッダーに管理者限定の設定メニューを追加し、会社ページではサークル側の固定アカウント管理を非表示にする
+- 未ログイン・一般アカウントでは管理案内を出さず404を表示する
+- 会社別一覧でPDFを追加・差し替え・取り外す。1社1件・1URLのまま、未添付時はHPへ、添付時はPDFを直接表示する。
+- 右下のフロートボタンからモーダルを開いてリンクを発行する
+- `/proposal/短い表記-推測困難なID`から会社内ページへ転送する
+- 送信経路と送付日は保持せず、発行日をサーバー側で自動記録する
+- 会社名検索、閲覧状況、有効なリンクのみ表示の絞り込みと、会社単位の一覧を提供する
+- 1社につきリンク1件に制限し、無効化・再有効化に加えて削除を提供する
+- HEAD、既知Bot、リンクプレビュー、短時間の連続アクセスを除外し、IPと閲覧者識別Cookieを保存しない
+
+## 実装方針
+
+- 管理APIはすべて`requireFirebaseAdmin`でIDトークンとFirestoreの管理者権限を検証する
+- Firestoreの`salesProposals`を正本とし、会社名、URL用表記、発行日、有効状態、アクセス集計を保存する
+- 正規化した会社名のロック文書をトランザクションで管理し、同時操作を含めて1社1リンクを保証する
+- URLのIDは`randomBytes(16)`による128-bitのBase64URL文字列とし、URL用表記は小文字英数字とハイフンに制限する
+- HPリンクの転送先はコード上の既存会社ページ許可リストからだけ選択でき、サーバーでも同じ許可リストを検証する
+- PDFは3 MiBまでを管理者APIから非公開Storageへ保存し、公開営業URLでサーバーが有効な最新版だけを配信する。差し替え・取り外し時は旧ファイルを非公開のまま削除する。
+- アクセス数はリンク文書のトランザクションで加算し、60秒以内の連続GETはリンク単位で除外する
+
+## 変更予定のファイルと理由
+
+- `components/corporate/CorporateLayout.tsx`, `components/corporate/CorporateAdminLink.tsx`, `app/globals.css`: 管理者限定の歯車と管理画面のレスポンシブUI
+- `app/sales-links/page.tsx`, `components/corporate/SalesLinkManager.tsx`: 管理者ガード、発行、コピー、更新、会社別一覧、絞り込み
+- `data/corporateProposalDestinations.ts`: HPリンクの許可された既存ページを一元管理
+- `lib/sales-proposals/**`: 型、入力検証、ステータス判定、Bot/プレビュー除外、Firestore・Storage処理
+- `app/api/sales-proposals/**`: 一覧取得、作成、更新、削除を管理者限定APIとして実装
+- `app/proposal/[slug]/route.ts`: 内部ページ転送、アクセス集計、無効化の反映
+- `firestore.rules`: 営業データへのクライアント直接アクセスを拒否
+- `app/robots.ts`, `lib/siteDiscovery.ts`: 管理画面と専用URLを検索対象から除外
+- `tests/sales-proposals/tracking.test.ts`: 閲覧状態とBot・プレビュー・短時間連続アクセス除外の再発防止
+
+## 影響範囲
+
+- 会社サイトの共通ヘッダーと新規管理画面
+- Firestoreの`salesProposals`
+- `/proposal/*`のサーバー配信とクローラー制御
+- サークル管理画面、既存の`/go`アクセス分析、メール送信機能は変更しない
+
+## 検証方法
+
+- 追加する単体テストで0回・1回・2回以の表示、Bot/プレビュー/HEAD/連続GET除外を確認する
+- Firebase Emulatorが利用できる場合は未ログイン・一般・管理者API、1社1リンク制約、転送、無効化、削除を確認する
+- `npm run lint`、`npx tsc --noEmit --incremental false`、`npm run build`を実行する
+- ブラウザ確認はAGENTS.mdの指定に従い、必要な場合は実行前に許可を得る
+
+## 懸念点・制約・未確定事項
+
+- CookieやIPを用いないため、短時間内の別人のアクセスも同一リンクでは重複として除外される可能性がある
+- Bot判定はUser-Agentとプレビュー用ヘッダーによるため、識別情報を偽装する自動取得まで完全に除外はできない
+- Firebase RulesとStorage Rulesの本番反映、Vercelへのデプロイは別途確認後に行う
 
 ---

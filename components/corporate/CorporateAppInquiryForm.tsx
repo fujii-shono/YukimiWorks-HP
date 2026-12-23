@@ -2,7 +2,8 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
+import { CorporateSelect } from '@/components/corporate/CorporateSelect';
 import { appInquiryTypes, type AppService } from '@/data/appServices';
 import { appInquirySchema, type AppInquiryInput } from '@/lib/validations';
 
@@ -10,6 +11,7 @@ export function CorporateAppInquiryForm({ services }: { services: AppService[] }
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const {
     register,
+    control,
     handleSubmit,
     reset,
     formState: { errors, isSubmitting },
@@ -50,26 +52,48 @@ export function CorporateAppInquiryForm({ services }: { services: AppService[] }
           {notice.message}
         </p>
       ) : null}
-      <label>
-        <span>対象サービス <strong>必須</strong></span>
-        <select {...register('service')}>
-          <option value="">選択してください</option>
-          {services.map((service) => (
-            <option key={service.value} value={service.value}>{service.label}</option>
-          ))}
-        </select>
-        {errors.service ? <small className="corporate-field-error">{errors.service.message}</small> : null}
-      </label>
-      <label>
-        <span>お問い合わせ種別 <strong>必須</strong></span>
-        <select {...register('inquiryType')}>
-          <option value="">選択してください</option>
-          {appInquiryTypes.map((inquiryType) => (
-            <option key={inquiryType.value} value={inquiryType.value}>{inquiryType.label}</option>
-          ))}
-        </select>
-        {errors.inquiryType ? <small className="corporate-field-error">{errors.inquiryType.message}</small> : null}
-      </label>
+      <div className="corporate-select-field">
+        <label id="app-service-label" htmlFor="app-service"><span>対象サービス <strong>必須</strong></span></label>
+        <Controller
+          name="service"
+          control={control}
+          render={({ field }) => (
+            <CorporateSelect
+              id="app-service"
+              labelId="app-service-label"
+              options={services}
+              value={field.value ?? null}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+              triggerRef={field.ref}
+              errorId={errors.service ? 'app-service-error' : undefined}
+              required
+            />
+          )}
+        />
+        {errors.service ? <small id="app-service-error" className="corporate-field-error">{errors.service.message}</small> : null}
+      </div>
+      <div className="corporate-select-field">
+        <label id="app-inquiryType-label" htmlFor="app-inquiryType"><span>お問い合わせ種別 <strong>必須</strong></span></label>
+        <Controller
+          name="inquiryType"
+          control={control}
+          render={({ field }) => (
+            <CorporateSelect
+              id="app-inquiryType"
+              labelId="app-inquiryType-label"
+              options={appInquiryTypes}
+              value={field.value ?? null}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+              triggerRef={field.ref}
+              errorId={errors.inquiryType ? 'app-inquiryType-error' : undefined}
+              required
+            />
+          )}
+        />
+        {errors.inquiryType ? <small id="app-inquiryType-error" className="corporate-field-error">{errors.inquiryType.message}</small> : null}
+      </div>
       <label>
         <span>メールアドレス <strong>必須</strong></span>
         <input type="email" inputMode="email" autoComplete="email" spellCheck={false} {...register('email')} />

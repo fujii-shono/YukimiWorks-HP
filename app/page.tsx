@@ -60,7 +60,6 @@ export default async function HomePage() {
             <h2 id="corporate-service-title">開発のご支援</h2>
             <p>新規サービスの立ち上げから既存システムの改修・保守まで、<br />企業に寄り添いながら月額制で継続的に開発を支援します。</p>
           </div>
-          <Link href="/kakaritsuke" className="corporate-button">開発相談へ</Link>
         </div>
       </section>
     </CorporateLayout>

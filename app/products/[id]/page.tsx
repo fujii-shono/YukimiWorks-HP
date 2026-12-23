@@ -42,6 +42,11 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
           <header>
             <h1>{product.title}</h1>
             <p className="corporate-product-catchphrase">{product.summary}</p>
+            {product.primaryCta ? (
+              <div className="corporate-product-primary-cta">
+                <Link href={product.primaryCta.href} className="corporate-button">{product.primaryCta.label}</Link>
+              </div>
+            ) : null}
           </header>
           <div className="corporate-product-body">
             <section>
@@ -60,6 +65,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
                 <ul>
                   {product.supportedSocialNetworks.map((socialNetwork) => <li key={socialNetwork}>{socialNetwork}</li>)}
                 </ul>
+                {product.socialNetworkNote ? <p>{product.socialNetworkNote}</p> : null}
               </section>
             ) : null}
             <span className="corporate-product-category">{product.category}</span>

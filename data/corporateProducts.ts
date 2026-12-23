@@ -6,6 +6,8 @@ export type CorporateProduct = {
   challenge: string;
   capabilities: string[];
   supportedSocialNetworks?: string[];
+  socialNetworkNote?: string;
+  primaryCta?: { label: string; href: string };
   thumbnail?: string;
   thumbnailWidth?: number;
   thumbnailHeight?: number;
@@ -16,15 +18,18 @@ export const corporateProducts: CorporateProduct[] = [
     id: 'fanport',
     title: '同時SNS投稿ツール PORTLINK',
     category: 'webサービス',
-    summary: '1つの素材で、複数のSNSに。広報の投稿作業をまとめる。',
+    summary: '作品を、もっと多くの人へ。イラストを1回アップロード。選んだSNSにまとめて投稿。',
     challenge:
-      '作品を投稿するたびクリエイターはSNSを開き直し入力している。投稿先が増えるほど、予約や投稿結果を追いづらい。',
+      '作品を複数のSNSに届けたいけれど、投稿のたびに同じ画像や文章を何度も入力するのは手間がかかります。PORTLINKは、クリエイターの作品発信をひとつの画面にまとめるサービスです。',
     capabilities: [
-      'ひとつの画面で投稿を準備し、連携したSNSへまとめて投稿・予約できます。SNSごとの認証や文字数、画像の扱いの違いはシステム側で処理します。',
-      '予約投稿はSNSごとに処理し、投稿結果を個別に記録します。一時的な失敗に備え、再試行の仕組みも備えています。',
-      '制作実績はポートフォリオにまとめて公開でき、画像に透かしを入れた状態で発信できます。',
+      '作品画像と投稿文を用意し、連携済みのSNSから投稿先を選ぶだけ。SNSごとに投稿画面を開き直さず、まとめて投稿できます。',
+      '公開したい日時を指定して予約投稿。投稿結果もSNSごとに確認できます。',
+      '作品には目に見える透かしを追加でき、対応画像には目に見えない電子透かしも設定できます。',
+      '投稿作品を自分のポートフォリオにまとめて、制作実績を紹介できます。',
     ],
     supportedSocialNetworks: ['X', 'Instagram', 'Threads', 'Bluesky', 'Misskey'],
+    socialNetworkNote: 'SNSごとのアカウント連携が必要です。Instagramなど、一部SNSではアカウント種別や設定に条件があります。',
+    primaryCta: { label: 'PORTLINKを使う', href: 'https://rikuari.com/portlink' },
     thumbnail: '/products/portlink-thumbnail.png',
     thumbnailWidth: 1200,
     thumbnailHeight: 630,

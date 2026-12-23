@@ -4,6 +4,8 @@ export type CorporateProduct = {
   category: '社内システム' | 'webサービス';
   summary: string;
   challenge: string;
+  challengeHeading?: string;
+  capabilitiesHeading?: string;
   capabilities: string[];
   supportedSocialNetworks?: string[];
   socialNetworkNote?: string;
@@ -17,6 +19,8 @@ export const corporateProducts: CorporateProduct[] = [
   {
     id: 'fanport',
     title: '同時SNS投稿ツール PORTLINK',
+    challengeHeading: 'PORTLINKとは',
+    capabilitiesHeading: '特徴',
     category: 'webサービス',
     summary: '作品を、もっと多くの人へ。イラストを1回アップロード。選んだSNSにまとめて投稿。',
     challenge:

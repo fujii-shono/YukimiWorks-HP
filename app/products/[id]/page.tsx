@@ -50,11 +50,11 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
           </header>
           <div className="corporate-product-body">
             <section>
-              <h2>こんな課題に</h2>
+              <h2>{product.challengeHeading ?? 'こんな課題に'}</h2>
               <p>{product.challenge}</p>
             </section>
             <section>
-              <h2>できること</h2>
+              <h2>{product.capabilitiesHeading ?? 'できること'}</h2>
               <ul>
                 {product.capabilities.map((capability) => <li key={capability}>{capability}</li>)}
               </ul>

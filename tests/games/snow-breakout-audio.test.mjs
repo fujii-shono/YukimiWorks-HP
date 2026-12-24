@@ -40,6 +40,9 @@ test('the actual collision paths emit hit and enemy/boss defeat events; scripted
   assert.equal((gameSource.match(/\.audioEvents\.push\('defeat'\)/g) ?? []).length, 3);
   assert.match(gameSource, /audioRef\.current\?\.playEffects\(state\.audioEvents\);\s*state\.audioEvents\.length = 0;/);
   assert.match(gameSource, /event\.type === 'pointerup'\) audioRef\.current\?\.unlock\(\)/);
+  assert.match(gameSource, /onClick=\{handleAudioActivation\}/);
+  assert.match(gameSource, /onTouchEnd=\{handleAudioActivation\}/);
+  assert.match(gameSource, /handleAudioActivation = useCallback\(\(\) => audioRef\.current\?\.unlock\(\), \[\]\)/);
 });
 
 test('WAV files use approved duration and standard PCM headers', async () => {

@@ -6093,6 +6093,10 @@ export function SnowBreakoutGame({
     }
   }, [authResolved, firebaseUser, profile, profileResolved, saveCompletedRankingResult, unlockSnowBreakoutHardMode]);
 
+  // WebKit may recognize click/touchend as activation even when pointerdown is not.
+  // Only unlock playback here; the stage countdown still decides when to start BGM.
+  const handleAudioActivation = useCallback(() => audioRef.current?.unlock(), []);
+
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
     audioRef.current?.unlock();
@@ -6307,6 +6311,8 @@ export function SnowBreakoutGame({
     <>
       <div
         className="browser-game-input-surface"
+        onClick={handleAudioActivation}
+        onTouchEnd={handleAudioActivation}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}

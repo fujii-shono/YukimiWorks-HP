@@ -8,6 +8,12 @@ import { FixedGameCanvas, type GameCanvasViewport } from '@/components/games/Fix
 import { SnowBreakoutRankingDialog } from '@/components/games/SnowBreakoutRankingDialog';
 import { HARD_MODE_UNLOCK_COOKIE, hasHardModeUnlockCookie } from '@/lib/games/snowBreakoutUnlock';
 import {
+  SnowBreakoutAudio,
+  getSnowBreakoutMusicTrack,
+  type SnowBreakoutMusicTrack,
+  type SnowBreakoutSoundEffect,
+} from '@/lib/games/snowBreakoutAudio';
+import {
   BOSS_MAX_HP,
   BOSS_BARRIER_Y,
   BOSS_ICICLE_INTERVAL,
@@ -476,6 +482,7 @@ type ScorePopup = {
 type GameState = {
   hardMode: boolean;
   phase: GamePhase;
+  audioEvents: SnowBreakoutSoundEffect[];
   initialized: boolean;
   lastFrameTime: number;
   elapsed: number;
@@ -647,6 +654,7 @@ function createGameState(width: number, height: number, frameTime = 0): GameStat
   return {
     hardMode: false,
     phase: 'ready',
+    audioEvents: [],
     initialized: frameTime > 0,
     lastFrameTime: frameTime,
     elapsed: 0,
@@ -1493,11 +1501,13 @@ function updateTutorialMagicProjectiles(
           enemyRect,
         )) continue;
         const previousHitPoints = enemy.hitPoints;
+        state.audioEvents.push('hit');
         enemy.hitPoints = Math.max(
           0,
           enemy.hitPoints - getReflectedProjectileDamage(1),
         );
         if (previousHitPoints > 0 && enemy.hitPoints === 0) {
+          state.audioEvents.push('defeat');
           enemy.dyingStartedAt = frameTime;
           awardScore(
             state,
@@ -1528,6 +1538,7 @@ function updateTutorialMagicProjectiles(
           bossRect,
           bossCollision,
         );
+        state.audioEvents.push('hit');
         state.bossHitFlashUntil = frameTime + 320;
         state.tutorialBossHits += 1;
         const reaction = getTutorialTwoBossReaction(state.tutorialBossHits);
@@ -2596,9 +2607,11 @@ function enterBossPhase(state: GameState, phase: 2 | 3, frameTime: number) {
 function damageBoss(state: GameState, damage: number, frameTime: number) {
   if (state.phase !== 'boss-playing' || state.bossPhase === 0) return;
   if (state.bossBarrierActive) return;
+  state.audioEvents.push('hit');
   state.bossHp = Math.max(0, state.bossHp - damage);
   state.bossHitFlashUntil = frameTime + 320;
   if (state.bossHp <= 0) {
+    state.audioEvents.push('defeat');
     awardScore(
       state,
       SNOW_BREAKOUT_SCORE.bossDefeat,
@@ -2653,9 +2666,11 @@ function getRoadEnemyRect(enemy: RoadEnemy, frameTime: number): Rect {
 
 function damageRoadEnemy(state: GameState, enemy: RoadEnemy, frameTime: number, damage = 1) {
   if (enemy.gone || enemy.defeatedAt !== null) return false;
+  state.audioEvents.push('hit');
   enemy.hitPoints = Math.max(0, enemy.hitPoints - damage);
   enemy.hitFlashUntil = frameTime + 320;
   if (enemy.hitPoints > 0) return false;
+  state.audioEvents.push('defeat');
   enemy.defeatedAt = frameTime;
   const enemyRect = getRoadEnemyRect(enemy, frameTime);
   awardScore(
@@ -2924,6 +2939,7 @@ function updateRoadProjectiles(
         if (!block.alive) continue;
         const collision = getCircleRectCollision(projectile, projectileRadius, block);
         if (!collision) continue;
+        state.audioEvents.push('hit');
         const damage = getReflectedMagicBlockDamage(block.kind);
         if (damage > 0) {
           damageBlock(state, block, damage, frameTime);
@@ -3917,6 +3933,7 @@ function updateBall(state: GameState, viewport: GameCanvasViewport, frameTime: n
       if (!block.alive) continue;
       const collision = getCircleRectCollision(ball, BALL_RADIUS, block);
       if (!collision) continue;
+      state.audioEvents.push('hit');
 
       if (block.kind === 'star' && ball.golden) {
         damageBlock(state, block, getSnowBreakoutDamage('star', true), frameTime, true);
@@ -3964,6 +3981,7 @@ function updateBall(state: GameState, viewport: GameCanvasViewport, frameTime: n
     ball.x += bossCollision.normalX * (bossCollision.penetration + 0.5);
     ball.y += bossCollision.normalY * (bossCollision.penetration + 0.5);
     setBossOwnedBall(state, returned.x, returned.y, 'normal');
+    state.audioEvents.push('hit');
     state.bossHitFlashUntil = frameTime + 320;
     state.tutorialBossHits += 1;
     const reaction = getTutorialOneBossReaction(state.tutorialBossHits);
@@ -5697,6 +5715,8 @@ export function SnowBreakoutGame({
   const router = useRouter();
   const { firebaseUser, profile, profileLoading, authResolved, profileResolved, signOut, unlockSnowBreakoutHardMode } = useFirebaseAuth();
   const assetsRef = useRef<GameAssets>({});
+  const audioRef = useRef<SnowBreakoutAudio | null>(null);
+  const musicTrackRef = useRef<SnowBreakoutMusicTrack | null>(null);
   const stateRef = useRef<GameState>(createGameState(logicalWidth, logicalHeight));
   const startModeAppliedRef = useRef(false);
   const ticketRef = useRef<GameRunTicket | null>(null);
@@ -5763,6 +5783,8 @@ export function SnowBreakoutGame({
 
   const resetToInitialState = useCallback(() => {
     stateRef.current = createGameState(logicalWidth, logicalHeight, performance.now());
+    musicTrackRef.current = null;
+    audioRef.current?.syncMusic(null, false);
     hardUnlockRecordedRef.current = false;
     hardUnlockErrorRef.current = false;
     stateRef.current.hardMode = hardMode;
@@ -5863,6 +5885,7 @@ export function SnowBreakoutGame({
       retry.gameState.pauseStartedAt = 0;
       retry.gameState.totalPausedDuration = frameTime - retry.gameState.lastFrameTime;
       retry.gameState.activePointerId = null;
+      retry.gameState.audioEvents = [];
       retry.gameState.lastTouchX = null;
       retry.gameState.lastTouchY = null;
       stateRef.current = retry.gameState;
@@ -5988,11 +6011,30 @@ export function SnowBreakoutGame({
     };
   }, []);
 
+  useEffect(() => {
+    const audio = new SnowBreakoutAudio();
+    audioRef.current = audio;
+    audio.preload();
+    const syncVisibility = () => audio.syncMusic(musicTrackRef.current, stateRef.current.paused || document.hidden);
+    document.addEventListener('visibilitychange', syncVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', syncVisibility);
+      audio.dispose();
+      if (audioRef.current === audio) audioRef.current = null;
+    };
+  }, []);
+
   const render = useCallback((context: CanvasRenderingContext2D, viewport: GameCanvasViewport, frameTime: number) => {
     const state = stateRef.current;
     const gameFrameTime = getGameFrameTime(state, frameTime);
     context.imageSmoothingEnabled = false;
     if (!state.paused) updateGame(state, viewport, gameFrameTime);
+    musicTrackRef.current = getSnowBreakoutMusicTrack(state.phase, musicTrackRef.current);
+    audioRef.current?.syncMusic(musicTrackRef.current, state.paused || document.hidden);
+    if (state.audioEvents.length > 0) {
+      audioRef.current?.playEffects(state.audioEvents);
+      state.audioEvents.length = 0;
+    }
     if (state.phase === 'won' && !state.hardMode && !state.debugRun && !hardUnlockRecordedRef.current
       && authResolved && (!firebaseUser || profileResolved)) {
       hardUnlockRecordedRef.current = true;
@@ -6053,6 +6095,7 @@ export function SnowBreakoutGame({
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    audioRef.current?.unlock();
     const point = getPointerPosition(event, logicalWidth, logicalHeight);
     if (!point) return;
     const browserFrameTime = performance.now();
@@ -6219,6 +6262,7 @@ export function SnowBreakoutGame({
   }, [logicalHeight, logicalWidth, recordPointerSample]);
 
   const handlePointerEnd = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    if (event.isPrimary && event.type === 'pointerup') audioRef.current?.unlock();
     if (stateRef.current.activePointerId !== event.pointerId) return;
     stateRef.current.activePointerId = null;
     stateRef.current.lastTouchX = null;

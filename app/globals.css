@@ -1542,6 +1542,50 @@
   max-width: 1000px;
 }
 
+.corporate-product-intro-with-video {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 270px);
+  align-items: center;
+  gap: clamp(24px, 4vw, 48px);
+}
+
+.corporate-product-intro-with-video > div {
+  min-width: 0;
+}
+
+.corporate-product-intro-with-video > div > p {
+  margin-bottom: 0;
+}
+
+.corporate-product-intro-video {
+  width: 100%;
+  max-width: 270px;
+  margin: 0;
+  justify-self: end;
+}
+
+.corporate-product-intro-video video {
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  object-fit: contain;
+  margin: 0;
+  background: #fff;
+  border: 1px solid var(--corporate-line);
+  border-radius: 12px;
+}
+
+@media (max-width: 767px) {
+  .corporate-product-intro-with-video {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .corporate-product-intro-video {
+    max-width: 320px;
+    justify-self: center;
+  }
+}
+
 .corporate-product-primary-cta {
   margin-top: 36px;
   text-align: center;

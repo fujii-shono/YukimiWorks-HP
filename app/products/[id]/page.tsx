@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { CorporateLayout } from '@/components/corporate/CorporateLayout';
 import { corporateProducts } from '@/data/corporateProducts';
+import { ProductIntroVideo } from '@/components/corporate/ProductIntroVideo';
 
 export function generateStaticParams() {
   return corporateProducts.map((product) => ({ id: product.id }));
@@ -49,9 +50,12 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
             ) : null}
           </header>
           <div className="corporate-product-body">
-            <section>
-              <h2>{product.challengeHeading ?? 'こんな課題に'}</h2>
-              <p>{product.challenge}</p>
+            <section className={product.introVideo ? 'corporate-product-intro-with-video' : undefined}>
+              <div>
+                <h2>{product.challengeHeading ?? 'こんな課題に'}</h2>
+                <p>{product.challenge}</p>
+              </div>
+              {product.introVideo ? <ProductIntroVideo {...product.introVideo} /> : null}
             </section>
             <section>
               <h2>{product.capabilitiesHeading ?? 'できること'}</h2>

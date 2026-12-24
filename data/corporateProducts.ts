@@ -10,6 +10,7 @@ export type CorporateProduct = {
   supportedSocialNetworks?: string[];
   socialNetworkNote?: string;
   primaryCta?: { label: string; href: string };
+  introVideo?: { src: string; poster: string; label: string };
   thumbnail?: string;
   thumbnailWidth?: number;
   thumbnailHeight?: number;
@@ -34,6 +35,11 @@ export const corporateProducts: CorporateProduct[] = [
     supportedSocialNetworks: ['X', 'Instagram', 'Threads', 'Bluesky', 'Misskey'],
     socialNetworkNote: 'SNSごとのアカウント連携が必要です。Instagramなど、一部SNSではアカウント種別や設定に条件があります。',
     primaryCta: { label: 'PORTLINKを使う', href: 'https://rikuari.com/portlink' },
+    introVideo: {
+      src: '/products/portlink-intro.mp4',
+      poster: '/products/portlink-intro-poster.webp',
+      label: 'PORTLINKのSNS同時投稿 紹介動画',
+    },
     thumbnail: '/products/portlink-thumbnail.png',
     thumbnailWidth: 1200,
     thumbnailHeight: 630,

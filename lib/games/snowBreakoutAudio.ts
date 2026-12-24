@@ -43,6 +43,7 @@ export class SnowBreakoutAudio {
   private disposed = false;
   private priming = false;
   private primed = false;
+  private nextResumeAttempt = 0;
   private effects = new Set<Voice>();
   private lastEffectAt = new Map<SnowBreakoutSoundEffect, number>();
   private readonly abortController = new AbortController();
@@ -107,13 +108,25 @@ export class SnowBreakoutAudio {
         this.priming = false;
       }
     }
-    if (context.state !== 'running' && context.state !== 'closed') {
-      void context.resume().then(() => this.reconcileMusic()).catch(() => {
-        // A subsequent user gesture (including touch pointerup) may unlock the context.
-      });
-    }
+    this.resumeContext(context, true);
     this.loadAudioAssets(context);
     this.reconcileMusic();
+  }
+
+  private resumeContext(context: AudioContext, fromGesture = false) {
+    if (context.state === 'running' || context.state === 'closed') return;
+    // A browser can interrupt a previously unlocked context during the normal
+    // tutorial dialogue, long before the first countdown. Recover from the
+    // actual countdown without requiring the player to click the canvas again.
+    if (!fromGesture && Date.now() < this.nextResumeAttempt) return;
+    this.nextResumeAttempt = Date.now() + 1_000;
+    try {
+      void context.resume().then(() => this.reconcileMusic()).catch(() => {
+        // Autoplay may still need a gesture; the next click bypasses the retry timer.
+      });
+    } catch {
+      // Some implementations throw synchronously during an audio interruption.
+    }
   }
 
   private loadAudioAssets(context: AudioContext) {
@@ -153,9 +166,9 @@ export class SnowBreakoutAudio {
     }
     this.paused = paused;
     // Recover transient asset failures even when a mouse player has no reason to click again.
-    if (track && !paused && this.context?.state === 'running' &&
-        this.buffers.size < Object.keys(AUDIO_ASSETS).length) {
-      this.loadAudioAssets(this.context);
+    if (track && !paused && this.context && this.context.state !== 'closed') {
+      this.resumeContext(this.context);
+      if (this.buffers.size < Object.keys(AUDIO_ASSETS).length) this.loadAudioAssets(this.context);
     }
     this.reconcileMusic();
   }

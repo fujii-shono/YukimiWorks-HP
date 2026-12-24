@@ -122,7 +122,19 @@ test('Web Audio starts only after unlock, loops once, pauses/resumes at offset, 
     assert.equal(context.sources.length, 1);
     assert.ok(context.sources[0].buffer.duration < 0.001, 'only silent priming before countdown');
     const audible = () => context.sources.filter(source => source.buffer.duration >= 0.001);
-    audio.syncMusic('stage', false);
+    // Normal mode has a character entrance and dialogue between the last
+    // gesture and countdown. Simulate an OS/browser interruption in that gap.
+    context.state = 'suspended';
+    const actualNow = Date.now;
+    Date.now = () => actualNow() + 10_000;
+    try {
+      audio.syncMusic(null, false);
+      assert.equal(context.state, 'suspended', 'silent tutorial does not restart audio');
+      audio.syncMusic('stage', false);
+      assert.equal(context.state, 'running', 'countdown resumes previously unlocked audio without another click');
+    } finally {
+      Date.now = actualNow;
+    }
     audio.syncMusic('stage', false);
     assert.equal(audible().length, 1);
     assert.equal(audible()[0].loop, true);

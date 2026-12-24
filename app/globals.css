@@ -661,33 +661,6 @@
   margin: 32px auto;
 }
 
-.corporate-home-service {
-  background: #fff;
-}
-
-.corporate-home-service-inner {
-  display: flex;
-  align-items: center;
-  flex-direction: column;
-  gap: 24px;
-  text-align: center;
-}
-
-.corporate-home-service-inner > div {
-  max-width: 720px;
-}
-
-.corporate-home-service h2 {
-  margin-bottom: 14px;
-  font-size: clamp(1.35rem, 2.2vw, 1.65rem);
-  line-height: 1.4;
-}
-
-.corporate-home-service p {
-  margin-bottom: 0;
-  color: var(--corporate-muted);
-}
-
 .corporate-cta-section {
   padding-block: clamp(40px, 5vw, 64px);
   background: #fff;

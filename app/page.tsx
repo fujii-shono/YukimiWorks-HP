@@ -54,14 +54,6 @@ export default async function HomePage() {
         </section>
       ) : null}
 
-      <section className="corporate-section corporate-home-service" aria-labelledby="corporate-service-title">
-        <div className="corporate-container corporate-home-service-inner">
-          <div>
-            <h2 id="corporate-service-title">開発のご支援</h2>
-            <p>新規サービスの立ち上げから既存システムの改修・保守まで、<br />企業に寄り添いながら月額制で継続的に開発を支援します。</p>
-          </div>
-        </div>
-      </section>
     </CorporateLayout>
   );
 }

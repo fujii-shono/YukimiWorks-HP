@@ -1,35 +1,60 @@
 const ASSET_BASE = '/game-assets/santa-claus-challenge';
 
-const AUDIO_ASSETS = {
-  stage: `${ASSET_BASE}/bgm-stage.wav`,
-  hit: `${ASSET_BASE}/se-hit.wav`,
-  defeat: `${ASSET_BASE}/se-defeat.wav`,
+const EFFECT_ASSETS = {
+  hit: `${ASSET_BASE}/se-hit.wav`, defeat: `${ASSET_BASE}/se-defeat.wav`,
+  bounce: `${ASSET_BASE}/se-bounce.wav`, launch: `${ASSET_BASE}/se-launch.wav`,
+  playerDamage: `${ASSET_BASE}/se-player-damage.wav`, countdown: `${ASSET_BASE}/se-countdown.wav`,
+  powerup: `${ASSET_BASE}/se-powerup.wav`, magicShot: `${ASSET_BASE}/se-magic-shot.wav`,
+  specialAttack: `${ASSET_BASE}/se-special-attack.wav`, star: `${ASSET_BASE}/se-star-piin.wav`,
+  clearEffect: `${ASSET_BASE}/se-clear.wav`, gameover: `${ASSET_BASE}/se-gameover.wav`,
 } as const;
 
-export type SnowBreakoutSoundEffect = 'hit' | 'defeat';
-export type SnowBreakoutMusicTrack = 'stage';
+export type SnowBreakoutSoundEffect = keyof typeof EFFECT_ASSETS;
+export type SnowBreakoutMusicTrack = 'stage' | 'boss' | 'clear';
 type AudioAsset = SnowBreakoutMusicTrack | SnowBreakoutSoundEffect;
 
-const GAIN: Record<AudioAsset, number> = { stage: 0.45, hit: 0.65, defeat: 0.65 };
-const MUSIC_START_PHASES: ReadonlySet<string> = new Set([
-  'tutorial-one-countdown', 'road-countdown', 'boss-countdown',
-  'road-respawn-countdown', 'boss-respawn-countdown',
+// Existing Christmas BGM remains on disk. Only configured, approved music URLs load.
+export const SNOW_BREAKOUT_MUSIC_ASSETS: Partial<Record<SnowBreakoutMusicTrack, string>> = {};
+const GAIN: Record<AudioAsset, number> = {
+  stage: 0.45, boss: 0.45, clear: 0.45, hit: 0.65, defeat: 0.65,
+  bounce: 0.46, launch: 0.51, playerDamage: 0.55, countdown: 0.5,
+  powerup: 0.55, magicShot: 0.40, specialAttack: 0.49, star: 0.52,
+  clearEffect: 0.64, gameover: 0.58,
+};
+const STAGE_START_PHASES: ReadonlySet<string> = new Set([
+  'tutorial-one-countdown', 'road-countdown', 'road-respawn-countdown',
 ]);
+const BOSS_START_PHASES: ReadonlySet<string> = new Set(['boss-countdown', 'boss-respawn-countdown']);
+const COUNTDOWN_PHASES: ReadonlySet<string> = new Set([...STAGE_START_PHASES, ...BOSS_START_PHASES]);
 
-// Once started, the same music continues through dialogue, respawns and later stage countdowns.
-export function getSnowBreakoutMusicTrack(
-  phase: string,
-  previous: SnowBreakoutMusicTrack | null,
-): SnowBreakoutMusicTrack | null {
-  if (phase === 'ready' || phase === 'control-select' || phase === 'lost' || phase === 'won') return null;
-  if (MUSIC_START_PHASES.has(phase)) return 'stage';
+export function getSnowBreakoutMusicTrack(phase: string, previous: SnowBreakoutMusicTrack | null): SnowBreakoutMusicTrack | null {
+  if (phase === 'ready' || phase === 'control-select' || phase === 'lost' || phase === 'boss-intro' || phase === 'boss-block-spawn') return null;
+  if (phase === 'won') return 'clear';
+  if (STAGE_START_PHASES.has(phase)) return 'stage';
+  if (BOSS_START_PHASES.has(phase)) return 'boss';
   return previous;
+}
+
+export type SnowBreakoutSoundFrame = { phase: string; countdownUntil: number; number: number };
+// Each displayed 3/2/1 tick, launch and result transition emits only once.
+export function getSnowBreakoutFrameSounds(phase: string, countdownUntil: number, frameTime: number, previous: SnowBreakoutSoundFrame | null): { next: SnowBreakoutSoundFrame; effects: SnowBreakoutSoundEffect[] } {
+  const number = COUNTDOWN_PHASES.has(phase) ? Math.max(1, Math.ceil((countdownUntil - frameTime) / 1000)) : 0;
+  const effects: SnowBreakoutSoundEffect[] = [];
+  if (number > 0 && (previous?.phase !== phase || previous.countdownUntil !== countdownUntil || previous.number !== number)) effects.push('countdown');
+  if (previous && COUNTDOWN_PHASES.has(previous.phase) && phase.endsWith('-playing')) effects.push('launch');
+  if (phase !== previous?.phase && phase === 'won') effects.push('clearEffect');
+  if (phase !== previous?.phase && phase === 'lost') effects.push('gameover');
+  return { next: { phase, countdownUntil, number }, effects };
 }
 
 type Voice = { source: AudioBufferSourceNode; gain: GainNode };
 
 export class SnowBreakoutAudio {
   private context: AudioContext | null = null;
+  private readonly assets: Partial<Record<AudioAsset, string>>;
+  constructor(musicAssets: Partial<Record<SnowBreakoutMusicTrack, string>> = SNOW_BREAKOUT_MUSIC_ASSETS) {
+    this.assets = { ...EFFECT_ASSETS, ...musicAssets };
+  }
   private downloads = new Map<AudioAsset, Promise<ArrayBuffer | null>>();
   private buffers = new Map<AudioAsset, AudioBuffer>();
   private decoding = new Set<AudioAsset>();
@@ -50,11 +75,11 @@ export class SnowBreakoutAudio {
 
   preload() {
     if (this.disposed) return;
-    for (const asset of Object.keys(AUDIO_ASSETS) as AudioAsset[]) {
+    for (const asset of Object.keys(this.assets) as AudioAsset[]) {
       if (this.downloads.has(asset) || this.buffers.has(asset) ||
           (this.assetFailures.get(asset) ?? 0) >= 3 ||
           Date.now() < (this.retryAt.get(asset) ?? 0)) continue;
-      this.downloads.set(asset, fetch(AUDIO_ASSETS[asset], { signal: this.abortController.signal })
+      this.downloads.set(asset, fetch(this.assets[asset]!, { signal: this.abortController.signal })
         .then((response) => {
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           return response.arrayBuffer();
@@ -131,7 +156,7 @@ export class SnowBreakoutAudio {
 
   private loadAudioAssets(context: AudioContext) {
     this.preload();
-    for (const asset of Object.keys(AUDIO_ASSETS) as AudioAsset[]) {
+    for (const asset of Object.keys(this.assets) as AudioAsset[]) {
       if (this.buffers.has(asset) || this.decoding.has(asset)) continue;
       const download = this.downloads.get(asset);
       if (!download) continue;
@@ -166,9 +191,9 @@ export class SnowBreakoutAudio {
     }
     this.paused = paused;
     // Recover transient asset failures even when a mouse player has no reason to click again.
-    if (track && !paused && this.context && this.context.state !== 'closed') {
+    if (!paused && this.context && this.context.state !== 'closed') {
       this.resumeContext(this.context);
-      if (this.buffers.size < Object.keys(AUDIO_ASSETS).length) this.loadAudioAssets(this.context);
+      if (this.buffers.size < Object.keys(this.assets).length) this.loadAudioAssets(this.context);
     }
     this.reconcileMusic();
   }
@@ -223,7 +248,7 @@ export class SnowBreakoutAudio {
     // Coalesce simultaneous collisions; a killing hit can still emit both distinct SEs.
     for (const effect of new Set(effects)) {
       const now = this.context.currentTime;
-      if (now - (this.lastEffectAt.get(effect) ?? -Infinity) < 0.035) continue;
+      if (now - (this.lastEffectAt.get(effect) ?? -Infinity) < (effect === 'specialAttack' ? 0.17 : effect === 'star' ? 0.12 : 0.035)) continue;
       const buffer = this.buffers.get(effect);
       if (!buffer) continue;
       const voice = this.createVoice(effect, buffer);

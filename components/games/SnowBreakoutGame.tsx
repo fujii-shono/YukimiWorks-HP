@@ -10,6 +10,8 @@ import { HARD_MODE_UNLOCK_COOKIE, hasHardModeUnlockCookie } from '@/lib/games/sn
 import {
   SnowBreakoutAudio,
   getSnowBreakoutMusicTrack,
+  getSnowBreakoutFrameSounds,
+  type SnowBreakoutSoundFrame,
   type SnowBreakoutMusicTrack,
   type SnowBreakoutSoundEffect,
 } from '@/lib/games/snowBreakoutAudio';
@@ -1183,6 +1185,7 @@ function loseBall(state: GameState, frameTime: number) {
   const isRoadPhase = state.phase === 'road-playing';
   const isBossPhase = state.phase === 'boss-playing';
   state.playerHp = reduceSnowBreakoutPlayerHp(state.playerHp);
+  state.audioEvents.push('playerDamage');
   state.ball.golden = false;
   state.ball.goldenUntil = 0;
   clearBossOwnedBall(state);
@@ -1369,6 +1372,7 @@ function updateTutorialHeartBall(state: GameState, frameTime: number) {
 }
 
 function fireTutorialMagicProjectile(state: GameState, enemy: TutorialEnemy, frameTime: number) {
+  state.audioEvents.push('magicShot');
   const enemyRect = getTutorialEnemyRect(enemy, frameTime);
   const x = enemyRect.x + enemyRect.width / 2;
   const y = enemyRect.y + enemyRect.height / 2;
@@ -1477,6 +1481,7 @@ function updateTutorialMagicProjectiles(
         );
         projectile.friendly = true;
         projectile.paddleContactLocked = true;
+        state.audioEvents.push('bounce');
         if (!wasFriendly) {
           awardScore(
             state,
@@ -1703,6 +1708,7 @@ function bouncePresentOffBlocks(
     if (!block.alive) continue;
     const collision = getCircleRectCollision(present, PRESENT_SIZE / 2, block);
     if (!collision) continue;
+    state.audioEvents.push('hit');
     damageBlock(state, block, getSnowBreakoutDamage(block.kind, false), frameTime);
     present.x += collision.normalX * (collision.penetration + 0.5);
     present.y += collision.normalY * (collision.penetration + 0.5);
@@ -1798,6 +1804,7 @@ function updateTutorialThree(
     state.phase = 'tutorial-three-survival';
     state.tutorialThreePhaseStartedAt = frameTime;
     state.tutorialMessage = null;
+    state.audioEvents.push('specialAttack');
     state.fallingPresents = createFallingPresents(state, frameTime);
     return;
   }
@@ -1900,6 +1907,7 @@ function updateTutorialThree(
           present.velocityX = returned.x;
           present.velocityY = returned.y;
           present.paddleContactLocked = true;
+          state.audioEvents.push('bounce');
           present.armed = true;
           awardScore(
             state,
@@ -1913,6 +1921,7 @@ function updateTutorialThree(
 
       if (present.y - radius > viewport.height) {
         state.playerHp = reduceSnowBreakoutPlayerHp(state.playerHp);
+        state.audioEvents.push('playerDamage');
         state.damageFlashUntil = frameTime + 720;
         if (state.playerHp <= 0) {
           state.roadPauseStartedAt = frameTime;
@@ -2103,6 +2112,7 @@ function updateBossDesperationBlocks(
   if (state.bossDesperationActiveAt <= 0 || frameTime < state.bossDesperationActiveAt) return;
   if (state.bossDesperationSpawnedAt === 0) {
     state.bossDesperationSpawnedAt = frameTime;
+    state.audioEvents.push('star');
     state.bossDesperationBlocks = createBossDesperationBlocks();
     movePaddleBelowBlocks(state, frameTime);
     return;
@@ -2244,6 +2254,7 @@ function updateBossBallTake(state: GameState, frameTime: number) {
       : phase === 2 ? BOSS_PHASE_TWO_BLOCK_LAYOUT : BOSS_PHASE_THREE_BLOCK_LAYOUT);
     movePaddleBelowBlocks(state, frameTime);
     state.blockSpawnStartedAt = frameTime;
+    state.audioEvents.push('star');
     state.bossBallPendingBlockPhase = 0;
     if (phase === 2) {
       startBossPhaseOpening(state, phase, frameTime);
@@ -2264,6 +2275,7 @@ function updateBossBallTake(state: GameState, frameTime: number) {
       BLOCK_SPAWN_EFFECT_DURATION,
     );
     if (openingStep === 'start-barrier') {
+      state.audioEvents.push('specialAttack');
       state.bossBarrierActive = true;
       state.bossBarrierSpawnedAt = frameTime;
       return true;
@@ -2278,6 +2290,7 @@ function updateBossBallTake(state: GameState, frameTime: number) {
 
   if (frameTime < state.bossBallThrowAt) return true;
 
+  state.audioEvents.push('specialAttack');
   const throwSpeed = state.bossBallThrowSpeed;
   const phaseOpening = state.bossPhaseOpeningPending;
   state.bossBallTakeActiveAt = 0;
@@ -2302,6 +2315,7 @@ function updateBossBallTake(state: GameState, frameTime: number) {
 }
 
 function throwBossHeldBall(state: GameState, frameTime: number) {
+  state.audioEvents.push('specialAttack');
   const boss = getCharacterRect(state, frameTime);
   state.ball.x = boss.x - BALL_RADIUS - 10;
   state.ball.y = boss.y + boss.height * 0.57;
@@ -2357,6 +2371,7 @@ function startBossPlaying(state: GameState, frameTime: number) {
 }
 
 function createBossPresents(state: GameState, frameTime: number, heavy: boolean) {
+  state.audioEvents.push('specialAttack');
   const presents = createFallingPresents(state, frameTime);
   const spawnY = getBossPresentSpawnY(getCharacterRect(state, frameTime));
   if (heavy) presents[1].activeAt = frameTime + BOSS_HEAVY_PRESENT_LAUNCH_GAP;
@@ -2374,6 +2389,7 @@ function createBossPresents(state: GameState, frameTime: number, heavy: boolean)
 }
 
 function launchBossIcicleVolley(state: GameState, frameTime: number) {
+  state.audioEvents.push('specialAttack');
   const boss = getCharacterRect(state, frameTime);
   for (const velocity of getBossIcicleVolleyVelocities(Math.random())) {
     const angle = Math.atan2(velocity.y, velocity.x);
@@ -2392,6 +2408,7 @@ function launchBossIcicleVolley(state: GameState, frameTime: number) {
 }
 
 function launchHardLasers(state: GameState, frameTime: number, width: number, height: number) {
+  state.audioEvents.push('specialAttack');
   const step = state.bossLaserStep++;
   const boss = getCharacterRect(state, frameTime);
   const bossX = boss.x + boss.width / 2;
@@ -2478,6 +2495,7 @@ function updateHardSnowCrystals(state: GameState, frameTime: number, viewport: G
     && frameTime >= state.bossSkillActiveAt
     && frameTime - state.bossSkillActiveAt < BOSS_SKILL_DURATION
     && frameTime >= state.bossNextCrystalAt) {
+    state.audioEvents.push('specialAttack');
     state.bossSnowCrystals.push({
       x: getHardCrystalSpawnX(state.bossCrystalSpawnCount + state.bossCrystalLaneOffset, Math.random(), viewport.width),
       spawnedAt: frameTime,
@@ -2708,6 +2726,7 @@ function hitRoadEnemyWithHeartBall(
 }
 
 function fireRoadEnemyAttack(state: GameState, enemy: RoadEnemy, frameTime: number) {
+  state.audioEvents.push(enemy.specialAttack ? 'specialAttack' : 'magicShot');
   const rect = getRoadEnemyRect(enemy, frameTime);
   const x = rect.x + rect.width / 2;
   const y = rect.y + rect.height / 2;
@@ -2918,6 +2937,7 @@ function updateRoadProjectiles(
         projectile.velocityY = returned.y;
         projectile.friendly = true;
         projectile.paddleContactLocked = true;
+        state.audioEvents.push('bounce');
         projectile.attackLockedUntilPaddle = false;
         awardScore(
           state,
@@ -3034,6 +3054,7 @@ function updateRoadPhase(
     for (const enemy of state.roadEnemies) {
       enemy.spawnedAt = frameTime;
       enemy.telegraphStartedAt = enemy.specialAttack ? frameTime : null;
+      if (enemy.specialAttack) state.audioEvents.push('star');
       enemy.attackAt = frameTime + (enemy.specialAttack ? ROAD_SPECIAL_TELEGRAPH_DURATION : 350);
     }
     state.ball.velocityX = 205;
@@ -3073,6 +3094,7 @@ function updateRoadPhase(
       frameTime,
       Math.random() < getRoadSpecialAttackChance(roadElapsed, state.hardMode, kind),
     ));
+    if (state.roadEnemies.at(-1)?.specialAttack) state.audioEvents.push('star');
     state.nextRoadEnemyIndex += 1;
     state.nextRoadEnemyAt = frameTime + getRoadEnemySpawnInterval(roadElapsed);
   }
@@ -3087,11 +3109,13 @@ function updateRoadPhase(
       enemy.gone = true;
       continue;
     }
+    const previousTelegraphAt = enemy.telegraphStartedAt;
     prepareRepeatedEnemySpecialAttack(
       enemy,
       frameTime,
       getRoadSpecialAttackChance(roadElapsed, state.hardMode, enemy.kind),
     );
+    if (enemy.defeatedAt === null && enemy.telegraphStartedAt !== null && enemy.telegraphStartedAt !== previousTelegraphAt) state.audioEvents.push('star');
     if (enemy.defeatedAt !== null || frameTime < enemy.attackAt) continue;
     if (enemy.forceMagicShot) {
       fireEnemySpawnAttack(state, enemy, frameTime);
@@ -3202,6 +3226,7 @@ function updateBossPresents(
         present.velocityY = launched.y;
       }
       present.paddleContactLocked = true;
+      state.audioEvents.push('bounce');
       present.armed = true;
       awardScore(
         state,
@@ -3218,6 +3243,7 @@ function updateBossPresents(
         continue;
       }
       state.playerHp = reduceSnowBreakoutPlayerHp(state.playerHp);
+      state.audioEvents.push('playerDamage');
       state.damageFlashUntil = frameTime + 720;
       if (state.playerHp <= 0) {
         state.roadPauseStartedAt = frameTime;
@@ -3376,6 +3402,7 @@ function updateBossPhase(
     state.phase = 'boss-block-spawn';
     state.bossPhase = 1;
     state.blockSpawnStartedAt = frameTime;
+    state.audioEvents.push('star');
     state.blocks = createBossBlocks(state.hardMode ? HARD_BOSS_BLOCK_LAYOUTS[1] : BOSS_PHASE_ONE_BLOCK_LAYOUT);
     movePaddleBelowBlocks(state, frameTime);
     state.bossMessage = null;
@@ -3512,6 +3539,7 @@ function updateBossPhase(
   }
 
   if (state.bossBarrierActive && state.blocks.every((block) => !block.alive)) {
+    state.audioEvents.push('specialAttack');
     state.bossBarrierActive = false;
     if (state.hardMode) {
       state.bossPhaseThreeOpeningStage = 3;
@@ -3595,6 +3623,7 @@ function updateBossPhase(
       present.velocityY = launchVelocity.y;
       present.blue = state.bossPhase === 3 && isHardBluePresent(Math.random());
       present.hasHitWall = true;
+      state.audioEvents.push('specialAttack');
       state.fallingPresents.push(present);
       state.bossPresentCount += 1;
       state.bossNextPresentAt += HARD_PRESENT_INTERVAL;
@@ -3650,6 +3679,7 @@ function updateBossPhase(
     (!state.hardMode || frameTime - state.bossSkillActiveAt < BOSS_SKILL_DURATION) &&
     frameTime >= state.bossNextIcicleAt
   ) {
+    state.audioEvents.push('specialAttack');
     state.roadProjectiles.push({
       kind: 'icicle',
       x: 35 + Math.random() * (viewport.width - 70),
@@ -3669,6 +3699,7 @@ function updateBossPhase(
     && (state.bossSkill !== 'music-present' || state.bossPresentFadeStartedAt === 0)
     && frameTime >= state.bossNextNoteAt) {
     const boss = getCharacterRect(state, frameTime);
+    state.audioEvents.push('specialAttack');
     state.bossNotes.push({
       x: boss.x + boss.width / 2,
       y: boss.y + boss.height / 2,
@@ -3725,6 +3756,7 @@ function updateBossPhase(
     const targetX = state.paddleX + PADDLE_WIDTH / 2;
     const targetY = state.paddleY + PADDLE_HEIGHT / 2;
     const shot = magicDue ? 'magic' : 'snowflake';
+    state.audioEvents.push(shot === 'magic' ? 'magicShot' : 'specialAttack');
     const velocities = shot === 'snowflake'
       ? [getAimedSnowflakeVelocity(targetX - x, targetY - y)]
       : getBossMagicVolleyVelocities(targetX - x, targetY - y);
@@ -3753,6 +3785,7 @@ function updateBossPhase(
     !state.hardMode && hasGap &&
     frameTime >= state.bossNextIcicleAt
   ) {
+    state.audioEvents.push('specialAttack');
     state.roadProjectiles.push({ kind: 'icicle', x: 35 + Math.random() * (viewport.width - 70), y: -50, velocityX: 0, velocityY: 210, rotation: 0, friendly: false, paddleContactLocked: false, bossContactDamageUntil: 0 });
     state.bossNextIcicleAt = frameTime + BOSS_ICICLE_INTERVAL;
   }
@@ -3779,6 +3812,7 @@ function updateBossPhase(
 }
 
 function reflectRapidBossHitBall(state: GameState) {
+  state.audioEvents.push('specialAttack');
   const reflected = getBossDownwardReflectionVelocity(
     Math.random(),
     Math.random(),
@@ -3799,14 +3833,17 @@ function updateBall(state: GameState, viewport: GameCanvasViewport, frameTime: n
   if (ball.x - BALL_RADIUS < 0) {
     ball.x = BALL_RADIUS;
     ball.velocityX = Math.abs(ball.velocityX);
+    state.audioEvents.push('bounce');
   } else if (ball.x + BALL_RADIUS > viewport.width) {
     ball.x = viewport.width - BALL_RADIUS;
     ball.velocityX = -Math.abs(ball.velocityX);
+    state.audioEvents.push('bounce');
   }
 
   if (ball.y - BALL_RADIUS < FIELD_TOP) {
     ball.y = FIELD_TOP + BALL_RADIUS;
     ball.velocityY = Math.abs(ball.velocityY);
+    state.audioEvents.push('bounce');
   }
 
   const paddleRect = getPaddleRect(state);
@@ -3909,7 +3946,9 @@ function updateBall(state: GameState, viewport: GameCanvasViewport, frameTime: n
         clampBallSpeed(ball);
       }
 
+      state.audioEvents.push('bounce');
       if (reflectedVelocity.golden) {
+        state.audioEvents.push('powerup');
         ball.golden = true;
         ball.goldenUntil = frameTime + GOLDEN_DURATION;
         state.paddleGlintUntil = frameTime + 360;
@@ -4004,6 +4043,7 @@ function updateBall(state: GameState, viewport: GameCanvasViewport, frameTime: n
       if (shouldForceBallBelowBarrier(ball.y, BALL_RADIUS, barrierRect.y, barrierRect.height)) {
         const returned = getTutorialOneBossReturnVelocity(ball.velocityX, ball.velocityY);
         ball.y = barrierRect.y + barrierRect.height + BALL_RADIUS + 1;
+        state.audioEvents.push('bounce');
         setBossOwnedBall(state, returned.x, returned.y, 'normal');
       }
     } else {
@@ -4193,6 +4233,7 @@ function updateGame(state: GameState, viewport: GameCanvasViewport, frameTime: n
     if (getTutorialOneDialogue(frameTime - state.dialogueStartedAt).complete) {
       state.phase = 'tutorial-one-block-spawn';
       state.blockSpawnStartedAt = frameTime;
+      state.audioEvents.push('star');
     }
     return;
   }
@@ -5717,6 +5758,8 @@ export function SnowBreakoutGame({
   const assetsRef = useRef<GameAssets>({});
   const audioRef = useRef<SnowBreakoutAudio | null>(null);
   const musicTrackRef = useRef<SnowBreakoutMusicTrack | null>(null);
+  const soundFrameRef = useRef<SnowBreakoutSoundFrame | null>(null);
+  const danceSoundAtRef = useRef(0);
   const stateRef = useRef<GameState>(createGameState(logicalWidth, logicalHeight));
   const startModeAppliedRef = useRef(false);
   const ticketRef = useRef<GameRunTicket | null>(null);
@@ -5784,6 +5827,8 @@ export function SnowBreakoutGame({
   const resetToInitialState = useCallback(() => {
     stateRef.current = createGameState(logicalWidth, logicalHeight, performance.now());
     musicTrackRef.current = null;
+    soundFrameRef.current = null;
+    danceSoundAtRef.current = 0;
     audioRef.current?.syncMusic(null, false);
     hardUnlockRecordedRef.current = false;
     hardUnlockErrorRef.current = false;
@@ -6028,7 +6073,19 @@ export function SnowBreakoutGame({
     const state = stateRef.current;
     const gameFrameTime = getGameFrameTime(state, frameTime);
     context.imageSmoothingEnabled = false;
-    if (!state.paused) updateGame(state, viewport, gameFrameTime);
+    if (!state.paused) {
+      const debuffBefore = [state.paddleFrozenUntil, state.paddleStunnedUntil, state.paddleSlowedUntil];
+      updateGame(state, viewport, gameFrameTime);
+      const debuffAfter = [state.paddleFrozenUntil, state.paddleStunnedUntil, state.paddleSlowedUntil];
+      if (debuffAfter.some((until, i) => until > debuffBefore[i] && debuffBefore[i] <= gameFrameTime)) state.audioEvents.push('playerDamage');
+      const frameSounds = getSnowBreakoutFrameSounds(state.phase, state.countdownUntil, gameFrameTime, soundFrameRef.current);
+      soundFrameRef.current = frameSounds.next;
+      state.audioEvents.push(...frameSounds.effects);
+      if (state.phase === 'boss-playing' && state.bossSkill === 'dance' && state.bossSkillActiveAt > 0 && gameFrameTime >= state.bossSkillActiveAt && danceSoundAtRef.current !== state.bossSkillActiveAt) {
+        danceSoundAtRef.current = state.bossSkillActiveAt;
+        state.audioEvents.push('specialAttack');
+      }
+    }
     musicTrackRef.current = getSnowBreakoutMusicTrack(state.phase, musicTrackRef.current);
     audioRef.current?.syncMusic(musicTrackRef.current, state.paused || document.hidden);
     if (state.audioEvents.length > 0) {

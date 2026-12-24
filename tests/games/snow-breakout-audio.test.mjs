@@ -1,34 +1,48 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { SnowBreakoutAudio, getSnowBreakoutMusicTrack } from '../../lib/games/snowBreakoutAudio.ts';
+import { SnowBreakoutAudio, getSnowBreakoutMusicTrack, getSnowBreakoutFrameSounds, SNOW_BREAKOUT_MUSIC_ASSETS } from '../../lib/games/snowBreakoutAudio.ts';
 
 const assetBase = new URL('../../public/game-assets/santa-claus-challenge/', import.meta.url);
 const gameSource = await readFile(new URL('../../components/games/SnowBreakoutGame.tsx', import.meta.url), 'utf8');
 const css = await readFile(new URL('../../app/globals.css', import.meta.url), 'utf8');
 
-test('the tutorial remains silent until the first countdown; it keeps the same loop through all later stages', () => {
+test('normal mode is silent until countdown, stage and boss tracks are independent, and clear has its own slot', () => {
   let track = null;
   for (const phase of ['ready', 'control-select', 'tutorial-one-character-spawn', 'tutorial-one-dialogue', 'tutorial-one-block-spawn']) {
-    track = getSnowBreakoutMusicTrack(phase, track);
-    assert.equal(track, null, phase);
+    track = getSnowBreakoutMusicTrack(phase, track); assert.equal(track, null, phase);
   }
-  for (const phase of ['tutorial-one-countdown', 'tutorial-one-playing', 'tutorial-one-complete', 'tutorial-two-intro', 'tutorial-two-playing', 'tutorial-three-survival', 'road-countdown', 'road-playing', 'road-respawn-countdown', 'boss-intro', 'boss-block-spawn', 'boss-countdown', 'boss-playing', 'boss-respawn-countdown', 'boss-defeated', 'boss-exit']) {
-    track = getSnowBreakoutMusicTrack(phase, track);
-    assert.equal(track, 'stage', phase);
+  for (const phase of ['tutorial-one-countdown', 'tutorial-one-playing', 'tutorial-one-complete', 'tutorial-two-intro', 'tutorial-two-playing', 'tutorial-three-survival', 'road-countdown', 'road-playing', 'road-respawn-countdown']) {
+    track = getSnowBreakoutMusicTrack(phase, track); assert.equal(track, 'stage', phase);
   }
-  assert.equal(getSnowBreakoutMusicTrack('won', track), null);
+  assert.equal(getSnowBreakoutMusicTrack('boss-intro', track), null);
+  assert.equal(getSnowBreakoutMusicTrack('boss-block-spawn', null), null);
+  for (const phase of ['boss-countdown', 'boss-playing', 'boss-respawn-countdown', 'boss-defeated', 'boss-exit']) {
+    track = getSnowBreakoutMusicTrack(phase, track); assert.equal(track, 'boss', phase);
+  }
+  assert.equal(getSnowBreakoutMusicTrack('won', track), 'clear');
+  assert.equal(getSnowBreakoutMusicTrack('lost', 'boss'), null);
+  assert.deepEqual(SNOW_BREAKOUT_MUSIC_ASSETS, {}, 'no old or nonexistent BGM is requested');
 });
 
-test('hard mode and isolated boss start on their countdown; game over stops and retry restarts', () => {
-  assert.equal(getSnowBreakoutMusicTrack('ready', null), null);
-  assert.equal(getSnowBreakoutMusicTrack('control-select', null), null);
-  assert.equal(getSnowBreakoutMusicTrack('road-countdown', null), 'stage');
-  assert.equal(getSnowBreakoutMusicTrack('boss-intro', null), null);
-  assert.equal(getSnowBreakoutMusicTrack('boss-countdown', null), 'stage');
-  assert.equal(getSnowBreakoutMusicTrack('lost', 'stage'), null);
-  assert.equal(getSnowBreakoutMusicTrack('road-respawn-countdown', null), 'stage');
-  assert.equal(getSnowBreakoutMusicTrack('boss-respawn-countdown', null), 'stage');
+test('countdown, launch, clear and gameover are driven by frame transitions once', () => {
+  let previous = null;
+  function frame(phase, time, end=3000) { const { next, effects }=getSnowBreakoutFrameSounds(phase,end,time,previous);previous=next;return effects; }
+  assert.deepEqual(frame('ready',0),[]);
+  assert.deepEqual(frame('tutorial-one-countdown',0),['countdown']);
+  assert.deepEqual(frame('tutorial-one-countdown',100),[]);
+  assert.deepEqual(frame('tutorial-one-countdown',1000),['countdown']);
+  assert.deepEqual(frame('tutorial-one-countdown',2000),['countdown']);
+  assert.deepEqual(frame('tutorial-one-playing',3000),['launch']);
+  assert.deepEqual(frame('tutorial-one-playing',3100),[]);
+  assert.deepEqual(frame('road-countdown',3500,6500),['countdown']);
+  assert.deepEqual(frame('road-playing',6500),['launch']);
+  assert.deepEqual(frame('boss-respawn-countdown',6600,9600),['countdown']);
+  assert.deepEqual(frame('boss-playing',9600),['launch']);
+  assert.deepEqual(frame('won',10000),['clearEffect']);
+  assert.deepEqual(frame('won',10100),[]);
+  assert.deepEqual(frame('lost',10200),['gameover']);
+  assert.deepEqual(frame('lost',10300),[]);
 });
 
 test('the actual collision paths emit hit and enemy/boss defeat events; scripted removals do not', () => {
@@ -39,6 +53,12 @@ test('the actual collision paths emit hit and enemy/boss defeat events; scripted
   assert.match(gameSource, /state\.audioEvents\.push\('hit'\);\s*const damage = getReflectedMagicBlockDamage/);
   assert.match(gameSource, /state\.audioEvents\.push\('hit'\);\s*if \(block\.kind === 'star' && ball\.golden\)/);
   assert.equal((gameSource.match(/\.audioEvents\.push\('defeat'\)/g) ?? []).length, 3);
+  const expected = { bounce: 8, playerDamage: 4, powerup: 1, magicShot: 1, specialAttack: 12, star: 7 };
+  for (const [effect, count] of Object.entries(expected)) {
+    assert.ok((gameSource.match(new RegExp(`\\.audioEvents\\.push\\('${effect}'\\)`, 'g')) ?? []).length >= count, `${effect} has the expected event coverage`);
+  }
+  assert.match(gameSource, /getSnowBreakoutFrameSounds\(state.phase, state.countdownUntil, gameFrameTime, soundFrameRef.current\)/);
+  assert.match(gameSource, /state.audioEvents.push\(enemy.specialAttack \? 'specialAttack' : 'magicShot'\)/);
   assert.match(gameSource, /audioRef\.current\?\.playEffects\(state\.audioEvents\);\s*state\.audioEvents\.length = 0;/);
   assert.match(gameSource, /event\.type === 'pointerup'\) handleAudioActivation\(\)/);
   assert.match(gameSource, /onClick=\{handleAudioActivation\}/);
@@ -55,6 +75,16 @@ test('WAV files use approved duration and standard PCM headers', async () => {
     ['bgm-stage.wav', 2, 60],
     ['se-hit.wav', 1, 0.20],
     ['se-defeat.wav', 1, 40005 / 44100],
+    ['se-bounce.wav', 1, 5512/44100],
+    ['se-launch.wav', 1, 0.19],
+    ['se-player-damage.wav', 1, 0.25],
+    ['se-countdown.wav', 1, 0.14],
+    ['se-powerup.wav', 1, 0.38],
+    ['se-magic-shot.wav', 1, 0.12],
+    ['se-special-attack.wav', 1, 0.55],
+    ['se-star-piin.wav', 1, 0.38],
+    ['se-clear.wav', 1, 0.78],
+    ['se-gameover.wav', 1, 0.36],
   ];
   for (const [name, channels, seconds] of files) {
     const bytes = await readFile(new URL(name, assetBase));
@@ -106,11 +136,12 @@ test('Web Audio starts only after unlock, loops once, pauses/resumes at offset, 
     }
   }
   globalThis.window = { AudioContext: FakeAudioContext };
-  globalThis.fetch = async (url) => ({
+  const loadedUrls = [];
+  globalThis.fetch = async (url) => { loadedUrls.push(url); return {
     ok: true,
-    arrayBuffer: async () => Uint8Array.of(url.endsWith('bgm-stage.wav') ? 60 : 1).buffer,
-  });
-  const audio = new SnowBreakoutAudio();
+    arrayBuffer: async () => Uint8Array.of(url.endsWith('bgm-stage.wav') ? 60 : url.endsWith('bgm-boss.wav') ? 70 : url.endsWith('bgm-clear.wav') ? 20 : 1).buffer,
+  }; };
+  const audio = new SnowBreakoutAudio({stage: '/bgm-stage.wav', boss: '/bgm-boss.wav', clear: '/bgm-clear.wav'});
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   try {
     audio.preload();
@@ -129,7 +160,8 @@ test('Web Audio starts only after unlock, loops once, pauses/resumes at offset, 
     Date.now = () => actualNow() + 10_000;
     try {
       audio.syncMusic(null, false);
-      assert.equal(context.state, 'suspended', 'silent tutorial does not restart audio');
+      assert.equal(context.state, 'running', 'pre-countdown effects can recover previously unlocked audio');
+      assert.equal(audible().length, 0, 'no music starts until countdown');
       audio.syncMusic('stage', false);
       assert.equal(context.state, 'running', 'countdown resumes previously unlocked audio without another click');
     } finally {
@@ -150,12 +182,31 @@ test('Web Audio starts only after unlock, loops once, pauses/resumes at offset, 
     audio.playEffects(['hit', 'hit', 'defeat']);
     audio.playEffects(['hit']);
     assert.equal(audible().length, 4);
-    audio.syncMusic(null, false);
+    audio.syncMusic('boss', false);
     assert.equal(audible()[1].stopped, true);
+    assert.equal(audible().at(-1).loopEnd, 70);
+    audio.syncMusic('clear', false);
+    assert.equal(audible().at(-2).stopped, true);
+    assert.equal(audible().at(-1).loopEnd, 20);
+    audio.syncMusic(null, false);
+    assert.equal(audible().at(-1).stopped, true);
     audio.dispose();
     assert.equal(audible()[2].stopped, true);
     assert.equal(audible()[3].stopped, true);
     assert.equal(context.state, 'closed');
+
+    const noMusic = new SnowBreakoutAudio();
+    loadedUrls.length = 0;
+    noMusic.preload(); noMusic.unlock(); await settle();
+    noMusic.syncMusic('stage', false); noMusic.syncMusic('boss', false); noMusic.syncMusic('clear', false);
+    const noMusicContext = instances.at(-1);
+    assert.equal(noMusicContext.sources.filter(s => s.loop).length,0);
+    assert.equal(loadedUrls.length,12); assert.ok(loadedUrls.every(url=>url.includes('/se-')));
+    noMusic.playEffects(['star','magicShot','specialAttack']);
+    assert.equal(noMusicContext.sources.filter(s=>s.buffer.duration===1).length,3);
+    noMusic.syncMusic('clear',true); assert.ok(noMusicContext.sources.filter(s=>s.buffer.duration===1).every(s=>s.stopped));
+    noMusic.playEffects(['bounce']); assert.equal(noMusicContext.sources.filter(s=>s.buffer.duration===1).length,3);
+    noMusic.dispose();
 
     // A cursor player can keep playing without another pointer gesture after a
     // failed download or decode; recovery requires only subsequent render frames.
@@ -164,7 +215,7 @@ test('Web Audio starts only after unlock, loops once, pauses/resumes at offset, 
     let wallClock = 1_000;
     let stageRequests = 0;
     stageDecodeFailures = 1;
-    const recoveringAudio = new SnowBreakoutAudio();
+    const recoveringAudio = new SnowBreakoutAudio({stage: '/bgm-stage.wav'});
     Date.now = () => wallClock;
     console.warn = () => {};
     globalThis.fetch = async (url) => {
@@ -178,7 +229,7 @@ test('Web Audio starts only after unlock, loops once, pauses/resumes at offset, 
       recoveringAudio.unlock();
       recoveringAudio.syncMusic('stage', false);
       await settle();
-      const recoveringContext = instances[1];
+      const recoveringContext = instances.at(-1);
       assert.equal(recoveringContext.sources.filter(s => s.loop).length, 0);
       wallClock += 1_001;
       recoveringAudio.syncMusic('stage', false);

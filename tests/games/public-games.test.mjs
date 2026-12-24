@@ -4,10 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { browserGames, getBrowserGame, getVisibleBrowserGame, isBrowserGameVisible } from '../../data/browserGames.ts';
 import { getVisibleSiteMapSections, staticSiteMapSections } from '../../data/siteMap.ts';
 import { isCircleTestModeEnabled } from '../../data/themeConfig.ts';
-import { HARD_MODE_UNLOCK_COOKIE, hasHardModeUnlockCookie } from '../../lib/games/snowBreakoutUnlock.ts';
+import { HARD_MODE_UNLOCK_COOKIE, hasHardModeUnlock, hasHardModeUnlockCookie } from '../../lib/games/snowBreakoutUnlock.ts';
 
 const gameDetailSource = await readFile(new URL('../../app/games/[id]/page.tsx', import.meta.url), 'utf8');
 const gamePlaySource = await readFile(new URL('../../app/games/[id]/play/page.tsx', import.meta.url), 'utf8');
+const hardModeAccessSource = await readFile(new URL('../../components/games/SnowBreakoutHardModeAccess.tsx', import.meta.url), 'utf8');
 const gameRankingButtonSource = await readFile(new URL('../../components/games/GameRankingButton.tsx', import.meta.url), 'utf8');
 const snowBreakoutSource = await readFile(new URL('../../components/games/SnowBreakoutGame.tsx', import.meta.url), 'utf8');
 const rankingDialogSource = await readFile(new URL('../../components/games/SnowBreakoutRankingDialog.tsx', import.meta.url), 'utf8');
@@ -57,8 +58,8 @@ test('ゲーム個別ページにOGP画像をサムネイル表示する', () =>
 });
 
 test('ハードモード入口をSTARTのすぐ下に表示し、道中から始める', () => {
-  assert.match(gameDetailSource, /START\s*<\/Link>[\s\S]*?hardModeUnlocked \? \([\s\S]*?ハードモード[\s\S]*?<GameRankingButton/);
-  assert.match(gameDetailSource, /\/play\?mode=hard/);
+  assert.match(gameDetailSource, /START\s*<\/Link>[\s\S]*?<SnowBreakoutHardModeLink[\s\S]*?<GameRankingButton/);
+  assert.match(hardModeAccessSource, /\/play\?mode=hard/);
   assert.match(snowBreakoutSource, /if \(state\.hardMode\) \{\s*startRoadCountdown\(state, frameTime\)/);
 });
 
@@ -72,11 +73,17 @@ test('通常クリア後だけハードモードを解放し、未解放の直UR
   assert.equal(hasHardModeUnlockCookie('snow-breakout-hard-unlocked=0'), false);
   assert.equal(hasHardModeUnlockCookie('other=1; snow-breakout-hard-unlocked=1'), true);
   assert.match(HARD_MODE_UNLOCK_COOKIE, /Path=\/games/);
+  assert.equal(hasHardModeUnlock(false, false, true), true);
+  assert.equal(hasHardModeUnlock(true, true, false), true);
+  assert.equal(hasHardModeUnlock(true, false, true), false);
   assert.match(snowBreakoutSource, /state\.phase === 'won' && !state\.hardMode && !state\.debugRun && !hardUnlockRecordedRef\.current/);
-  assert.match(snowBreakoutSource, /state\.hardModeUnlockedNow = true;\s*document\.cookie = HARD_MODE_UNLOCK_COOKIE/);
+  assert.match(snowBreakoutSource, /if \(firebaseUser\) \{[\s\S]*?unlockSnowBreakoutHardMode\(\)[\s\S]*?else if \(!hasHardModeUnlockCookie\(document\.cookie\)\) \{/);
   assert.match(snowBreakoutSource, /ハードモードが解放されました/);
-  assert.match(gameDetailSource, /hardModeUnlocked \? \([\s\S]*?\/play\?mode=hard/);
-  assert.match(gamePlaySource, /mode === 'hard' && !isCircleTestModeEnabled\(\)[\s\S]*?HARD_MODE_UNLOCK_COOKIE_NAME/);
+  assert.match(hardModeAccessSource, /profile\?\.snowBreakoutHardUnlockedAt/);
+  assert.match(hardModeAccessSource, /if \(access === 'locked'\) notFound\(\)/);
+  assert.match(gamePlaySource, /<SnowBreakoutHardModeGate/);
+  assert.match(firebaseAuthProviderSource, /snowBreakoutHardUnlockedAt: serverTimestamp\(\)/);
+  assert.match(firestoreRulesSource, /'snowBreakoutHardUnlockedAt'/);
 });
 
 test('ボス開始は開発環境で明示的に有効化した場合だけ利用できる', () => {

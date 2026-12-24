@@ -30,6 +30,7 @@ type AuthContextValue = {
   updateDisplayName: (displayName: string) => Promise<void>;
   updateBackAlleyConfirmation: (confirmed: boolean) => Promise<void>;
   updateAdultConfirmation: (confirmed: boolean) => Promise<void>;
+  unlockSnowBreakoutHardMode: () => Promise<void>;
   purchaseProduct: (product: AccountPurchaseProduct, returnTo?: string) => Promise<'debug' | 'redirect'>;
   openBillingPortal: () => Promise<void>;
 };
@@ -51,6 +52,12 @@ function parseSiteUser(value: unknown): SiteUser | null {
       candidate.snowBreakoutControlsUnlockedAt !== null &&
       'toMillis' in candidate.snowBreakoutControlsUnlockedAt &&
       typeof candidate.snowBreakoutControlsUnlockedAt.toMillis === 'function'
+    )) &&
+    (candidate.snowBreakoutHardUnlockedAt === undefined || (
+      typeof candidate.snowBreakoutHardUnlockedAt === 'object' &&
+      candidate.snowBreakoutHardUnlockedAt !== null &&
+      'toMillis' in candidate.snowBreakoutHardUnlockedAt &&
+      typeof candidate.snowBreakoutHardUnlockedAt.toMillis === 'function'
     )) &&
     (candidate.tickets === undefined ||
       (Array.isArray(candidate.tickets) && candidate.tickets.every((ticket) => ticket === 'blue' || ticket === 'night')));
@@ -209,7 +216,7 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
         unsubscribeProfile = onSnapshot(
           doc(services.db, 'users', firebaseUser.uid),
           (snapshot) => {
-            const data = snapshot.data();
+            const data = snapshot.data({ serverTimestamps: 'estimate' });
             setProfile(parseSiteUser(data));
             setProfileResolved(true);
             setProfileLoading(false);
@@ -308,6 +315,15 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
     });
   }, [firebaseUser]);
 
+  const unlockSnowBreakoutHardMode = useCallback(async () => {
+    const services = getFirebaseServices();
+    if (!services || !firebaseUser) throw new Error('ログインが必要です。');
+    await updateDoc(doc(services.db, 'users', firebaseUser.uid), {
+      snowBreakoutHardUnlockedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }, [firebaseUser]);
+
   const purchaseProduct = useCallback(
     async (product: AccountPurchaseProduct, returnTo?: string) => {
       const services = getFirebaseServices();
@@ -359,10 +375,11 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
       updateDisplayName,
       updateBackAlleyConfirmation,
       updateAdultConfirmation,
+      unlockSnowBreakoutHardMode,
       purchaseProduct,
       openBillingPortal,
     }),
-    [authResolved, configured, error, firebaseUser, loading, openBillingPortal, profile, profileLoading, profileResolved, purchaseProduct, retryFirebaseConnection, signIn, signOut, updateAdultConfirmation, updateBackAlleyConfirmation, updateDisplayName],
+    [authResolved, configured, error, firebaseUser, loading, openBillingPortal, profile, profileLoading, profileResolved, purchaseProduct, retryFirebaseConnection, signIn, signOut, unlockSnowBreakoutHardMode, updateAdultConfirmation, updateBackAlleyConfirmation, updateDisplayName],
   );
 
   return <FirebaseAuthContext.Provider value={value}>{children}</FirebaseAuthContext.Provider>;

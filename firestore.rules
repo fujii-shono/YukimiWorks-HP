@@ -15,7 +15,7 @@ service cloud.firestore {
     function validUser(data) {
       return data.keys().hasOnly([
           'displayName', 'plan', 'tickets', 'coins', 'purchasedWorkIds', 'role', 'backAlleyConfirmed', 'adultConfirmed',
-          'snowBreakoutControlsUnlockedAt', 'snowBreakoutPurchased', 'stripeCustomerId', 'stripeSubscriptions', 'createdAt', 'updatedAt'
+          'snowBreakoutControlsUnlockedAt', 'snowBreakoutHardUnlockedAt', 'snowBreakoutPurchased', 'stripeCustomerId', 'stripeSubscriptions', 'createdAt', 'updatedAt'
         ])
         && data.displayName is string
         && data.displayName.size() >= 1
@@ -33,6 +33,7 @@ service cloud.firestore {
         && data.backAlleyConfirmed is bool
         && data.adultConfirmed is bool
         && (!('snowBreakoutControlsUnlockedAt' in data) || data.snowBreakoutControlsUnlockedAt is timestamp)
+        && (!('snowBreakoutHardUnlockedAt' in data) || data.snowBreakoutHardUnlockedAt is timestamp)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -195,7 +196,7 @@ service cloud.firestore {
         && request.auth.uid == userId
         && validUser(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'displayName', 'backAlleyConfirmed', 'adultConfirmed', 'snowBreakoutControlsUnlockedAt', 'updatedAt'
+          'displayName', 'backAlleyConfirmed', 'adultConfirmed', 'snowBreakoutControlsUnlockedAt', 'snowBreakoutHardUnlockedAt', 'updatedAt'
         ]);
       allow delete: if false;
     }

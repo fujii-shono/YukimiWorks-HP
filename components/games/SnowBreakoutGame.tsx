@@ -5695,7 +5695,7 @@ export function SnowBreakoutGame({
   hardMode?: boolean;
 }) {
   const router = useRouter();
-  const { firebaseUser, profile, profileLoading, signOut } = useFirebaseAuth();
+  const { firebaseUser, profile, profileLoading, authResolved, profileResolved, signOut, unlockSnowBreakoutHardMode } = useFirebaseAuth();
   const assetsRef = useRef<GameAssets>({});
   const stateRef = useRef<GameState>(createGameState(logicalWidth, logicalHeight));
   const startModeAppliedRef = useRef(false);
@@ -5704,6 +5704,7 @@ export function SnowBreakoutGame({
   const preparedRunIdRef = useRef<string | null>(null);
   const retryRestoredRef = useRef(false);
   const hardUnlockRecordedRef = useRef(false);
+  const hardUnlockErrorRef = useRef(false);
   const retryChargingRef = useRef(false);
   const retryModalModeRef = useRef<'login' | 'coin-purchase' | null>(null);
   const retryStatusRef = useRef<string | null>(null);
@@ -5763,6 +5764,7 @@ export function SnowBreakoutGame({
   const resetToInitialState = useCallback(() => {
     stateRef.current = createGameState(logicalWidth, logicalHeight, performance.now());
     hardUnlockRecordedRef.current = false;
+    hardUnlockErrorRef.current = false;
     stateRef.current.hardMode = hardMode;
     pointerSamplesRef.current = [];
     preparedRunIdRef.current = null;
@@ -5991,11 +5993,21 @@ export function SnowBreakoutGame({
     const gameFrameTime = getGameFrameTime(state, frameTime);
     context.imageSmoothingEnabled = false;
     if (!state.paused) updateGame(state, viewport, gameFrameTime);
-    if (state.phase === 'won' && !state.hardMode && !state.debugRun && !hardUnlockRecordedRef.current) {
+    if (state.phase === 'won' && !state.hardMode && !state.debugRun && !hardUnlockRecordedRef.current
+      && authResolved && (!firebaseUser || profileResolved)) {
       hardUnlockRecordedRef.current = true;
-      if (!hasHardModeUnlockCookie(document.cookie)) {
-        state.hardModeUnlockedNow = true;
+      if (firebaseUser) {
+        if (!profile?.snowBreakoutHardUnlockedAt) {
+          const completedState = state;
+          void unlockSnowBreakoutHardMode().then(() => {
+            if (stateRef.current === completedState) completedState.hardModeUnlockedNow = true;
+          }).catch(() => {
+            if (stateRef.current === completedState) hardUnlockErrorRef.current = true;
+          });
+        }
+      } else if (!hasHardModeUnlockCookie(document.cookie)) {
         document.cookie = HARD_MODE_UNLOCK_COOKIE;
+        state.hardModeUnlockedNow = true;
       }
     }
     const visualFrameTime = isRespawnCountdown(state) ? state.roadPauseStartedAt : gameFrameTime;
@@ -6026,12 +6038,18 @@ export function SnowBreakoutGame({
       firebaseUser && profile ? profile.coins : null,
       profile?.snowBreakoutPurchased === true || (profile !== null && hasActiveTicket(profile, 'blue')),
     );
+    if (state.phase === 'won' && hardUnlockErrorRef.current) {
+      context.fillStyle = '#ff9da8';
+      context.font = `18px ${viewport.fontFamily}`;
+      context.textAlign = 'center';
+      context.fillText('ハードモードの解放状態を保存できませんでした', viewport.width / 2, 514);
+    }
     drawDialogue(context, state, viewport, visualFrameTime);
     drawPauseOverlay(context, state, viewport);
     if (state.phase === 'won' && !state.debugRun && preparedRunIdRef.current !== ticketRef.current?.runId) {
       window.setTimeout(() => saveCompletedRankingResult(state), 0);
     }
-  }, [firebaseUser, profile, saveCompletedRankingResult]);
+  }, [authResolved, firebaseUser, profile, profileResolved, saveCompletedRankingResult, unlockSnowBreakoutHardMode]);
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;

@@ -6584,6 +6584,11 @@ html[data-event='sleep-warning'] .pixel-tint-frame::after {
   -webkit-user-select: none;
 }
 
+/* Match the first painted game frame while the client canvas is still transparent. */
+.browser-game-play-page .browser-game-canvas {
+  background: linear-gradient(to bottom, #181941 0%, #29295f 50%, #4a3f7c 100%);
+}
+
 .game-ranking-overlay {
   position: fixed;
   z-index: 1000;

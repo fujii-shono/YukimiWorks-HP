@@ -5,6 +5,7 @@ import { SnowBreakoutAudio, getSnowBreakoutMusicTrack } from '../../lib/games/sn
 
 const assetBase = new URL('../../public/game-assets/santa-claus-challenge/', import.meta.url);
 const gameSource = await readFile(new URL('../../components/games/SnowBreakoutGame.tsx', import.meta.url), 'utf8');
+const css = await readFile(new URL('../../app/globals.css', import.meta.url), 'utf8');
 
 test('the tutorial remains silent until the first countdown; it keeps the same loop through all later stages', () => {
   let track = null;
@@ -39,10 +40,14 @@ test('the actual collision paths emit hit and enemy/boss defeat events; scripted
   assert.match(gameSource, /state\.audioEvents\.push\('hit'\);\s*if \(block\.kind === 'star' && ball\.golden\)/);
   assert.equal((gameSource.match(/\.audioEvents\.push\('defeat'\)/g) ?? []).length, 3);
   assert.match(gameSource, /audioRef\.current\?\.playEffects\(state\.audioEvents\);\s*state\.audioEvents\.length = 0;/);
-  assert.match(gameSource, /event\.type === 'pointerup'\) audioRef\.current\?\.unlock\(\)/);
+  assert.match(gameSource, /event\.type === 'pointerup'\) handleAudioActivation\(\)/);
   assert.match(gameSource, /onClick=\{handleAudioActivation\}/);
   assert.match(gameSource, /onTouchEnd=\{handleAudioActivation\}/);
-  assert.match(gameSource, /handleAudioActivation = useCallback\(\(\) => audioRef\.current\?\.unlock\(\), \[\]\)/);
+  assert.match(gameSource, /handleAudioActivation = useCallback\(\(\) => \{[\s\S]*?audio\.unlock\(\);/);
+});
+
+test('initial play canvas has its dark stage gradient before the client draw', () => {
+  assert.match(css, /\.browser-game-play-page \.browser-game-canvas \{\s*background: linear-gradient\(to bottom, #181941 0%, #29295f 50%, #4a3f7c 100%\);/);
 });
 
 test('WAV files use approved duration and standard PCM headers', async () => {
@@ -67,23 +72,33 @@ test('Web Audio starts only after unlock, loops once, pauses/resumes at offset, 
   const previousWindow = globalThis.window;
   const previousFetch = globalThis.fetch;
   const instances = [];
+  let stageDecodeFailures = 0;
   class FakeAudioContext {
     state = 'suspended';
     currentTime = 0;
+    sampleRate = 44100;
     destination = {};
     sources = [];
     onstatechange = null;
     constructor() { instances.push(this); }
     resume() { this.state = 'running'; this.onstatechange?.(); return Promise.resolve(); }
     close() { this.state = 'closed'; return Promise.resolve(); }
-    decodeAudioData(data) { return Promise.resolve({ duration: new Uint8Array(data)[0] }); }
+    decodeAudioData(data) {
+      const duration = new Uint8Array(data)[0];
+      if (duration === 60 && stageDecodeFailures > 0) {
+        stageDecodeFailures -= 1;
+        return Promise.reject(new Error('temporary decode failure'));
+      }
+      return Promise.resolve({ duration });
+    }
     createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
+    createBuffer(channels, frames, sampleRate) { return { duration: frames / sampleRate }; }
     createBufferSource() {
       const node = {
         buffer: null, loop: false, loopStart: 0, loopEnd: 0, onended: null,
         starts: [], stopped: false,
         connect() {}, disconnect() {},
-        start(...args) { this.starts.push(args); },
+        start(...args) { this.starts.push(args); if (this.buffer?.duration < 0.001) queueMicrotask(() => this.onended?.()); },
         stop() { this.stopped = true; },
       };
       this.sources.push(node);
@@ -104,29 +119,69 @@ test('Web Audio starts only after unlock, loops once, pauses/resumes at offset, 
     audio.unlock();
     await settle();
     const context = instances[0];
-    assert.equal(context.sources.length, 0);
-    audio.syncMusic('stage', false);
-    audio.syncMusic('stage', false);
     assert.equal(context.sources.length, 1);
-    assert.equal(context.sources[0].loop, true);
-    assert.equal(context.sources[0].loopEnd, 60);
-    assert.deepEqual(context.sources[0].starts, [[0, 0]]);
+    assert.ok(context.sources[0].buffer.duration < 0.001, 'only silent priming before countdown');
+    const audible = () => context.sources.filter(source => source.buffer.duration >= 0.001);
+    audio.syncMusic('stage', false);
+    audio.syncMusic('stage', false);
+    assert.equal(audible().length, 1);
+    assert.equal(audible()[0].loop, true);
+    assert.equal(audible()[0].loopEnd, 60);
+    assert.deepEqual(audible()[0].starts, [[0, 0]]);
     context.currentTime = 12;
     audio.syncMusic('stage', true);
-    assert.equal(context.sources[0].stopped, true);
+    assert.equal(audible()[0].stopped, true);
     audio.playEffects(['hit']);
-    assert.equal(context.sources.length, 1);
+    assert.equal(audible().length, 1);
     audio.syncMusic('stage', false);
-    assert.deepEqual(context.sources[1].starts, [[0, 12]]);
+    assert.deepEqual(audible()[1].starts, [[0, 12]]);
     audio.playEffects(['hit', 'hit', 'defeat']);
     audio.playEffects(['hit']);
-    assert.equal(context.sources.length, 4);
+    assert.equal(audible().length, 4);
     audio.syncMusic(null, false);
-    assert.equal(context.sources[1].stopped, true);
+    assert.equal(audible()[1].stopped, true);
     audio.dispose();
-    assert.equal(context.sources[2].stopped, true);
-    assert.equal(context.sources[3].stopped, true);
+    assert.equal(audible()[2].stopped, true);
+    assert.equal(audible()[3].stopped, true);
     assert.equal(context.state, 'closed');
+
+    // A cursor player can keep playing without another pointer gesture after a
+    // failed download or decode; recovery requires only subsequent render frames.
+    const originalNow = Date.now;
+    const originalWarn = console.warn;
+    let wallClock = 1_000;
+    let stageRequests = 0;
+    stageDecodeFailures = 1;
+    const recoveringAudio = new SnowBreakoutAudio();
+    Date.now = () => wallClock;
+    console.warn = () => {};
+    globalThis.fetch = async (url) => {
+      const isStage = url.endsWith('bgm-stage.wav');
+      if (isStage && ++stageRequests === 1) return { ok: false, status: 503 };
+      return { ok: true, arrayBuffer: async () => Uint8Array.of(isStage ? 60 : 1).buffer };
+    };
+    try {
+      recoveringAudio.preload();
+      await settle();
+      recoveringAudio.unlock();
+      recoveringAudio.syncMusic('stage', false);
+      await settle();
+      const recoveringContext = instances[1];
+      assert.equal(recoveringContext.sources.filter(s => s.loop).length, 0);
+      wallClock += 1_001;
+      recoveringAudio.syncMusic('stage', false);
+      await settle();
+      assert.equal(recoveringContext.sources.filter(s => s.loop).length, 0);
+      wallClock += 2_001;
+      recoveringAudio.syncMusic('stage', false);
+      await settle();
+      assert.equal(stageRequests, 3);
+      assert.equal(recoveringContext.sources.filter(s => s.loop).length, 1);
+    } finally {
+      recoveringAudio.dispose();
+      Date.now = originalNow;
+      console.warn = originalWarn;
+    }
   } finally {
     audio.dispose();
     globalThis.window = previousWindow;

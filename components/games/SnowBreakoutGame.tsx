@@ -6012,7 +6012,7 @@ export function SnowBreakoutGame({
   }, []);
 
   useEffect(() => {
-    const audio = new SnowBreakoutAudio();
+    const audio = audioRef.current ?? new SnowBreakoutAudio();
     audioRef.current = audio;
     audio.preload();
     const syncVisibility = () => audio.syncMusic(musicTrackRef.current, stateRef.current.paused || document.hidden);
@@ -6095,11 +6095,15 @@ export function SnowBreakoutGame({
 
   // WebKit may recognize click/touchend as activation even when pointerdown is not.
   // Only unlock playback here; the stage countdown still decides when to start BGM.
-  const handleAudioActivation = useCallback(() => audioRef.current?.unlock(), []);
+  const handleAudioActivation = useCallback(() => {
+    const audio = audioRef.current ?? new SnowBreakoutAudio();
+    audioRef.current = audio;
+    audio.unlock();
+  }, []);
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
-    audioRef.current?.unlock();
+    handleAudioActivation();
     const point = getPointerPosition(event, logicalWidth, logicalHeight);
     if (!point) return;
     const browserFrameTime = performance.now();
@@ -6227,7 +6231,7 @@ export function SnowBreakoutGame({
     }
     event.currentTarget.setPointerCapture(event.pointerId);
     event.preventDefault();
-  }, [logicalHeight, logicalWidth, pendingRankingResult, preparePaidRetry, recordPointerSample, resetToInitialState, returnToGameDetail, saveCompletedRankingResult]);
+  }, [handleAudioActivation, logicalHeight, logicalWidth, pendingRankingResult, preparePaidRetry, recordPointerSample, resetToInitialState, returnToGameDetail, saveCompletedRankingResult]);
 
   const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     const state = stateRef.current;
@@ -6266,7 +6270,7 @@ export function SnowBreakoutGame({
   }, [logicalHeight, logicalWidth, recordPointerSample]);
 
   const handlePointerEnd = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-    if (event.isPrimary && event.type === 'pointerup') audioRef.current?.unlock();
+    if (event.isPrimary && event.type === 'pointerup') handleAudioActivation();
     if (stateRef.current.activePointerId !== event.pointerId) return;
     stateRef.current.activePointerId = null;
     stateRef.current.lastTouchX = null;
@@ -6275,7 +6279,7 @@ export function SnowBreakoutGame({
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     event.preventDefault();
-  }, []);
+  }, [handleAudioActivation]);
 
   const handlePointerEnter = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (event.pointerType !== 'mouse') return;

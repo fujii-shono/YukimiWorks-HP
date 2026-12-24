@@ -33,12 +33,16 @@ export class SnowBreakoutAudio {
   private downloads = new Map<AudioAsset, Promise<ArrayBuffer | null>>();
   private buffers = new Map<AudioAsset, AudioBuffer>();
   private decoding = new Set<AudioAsset>();
+  private assetFailures = new Map<AudioAsset, number>();
+  private retryAt = new Map<AudioAsset, number>();
   private desiredTrack: SnowBreakoutMusicTrack | null = null;
   private musicVoice: Voice | null = null;
   private musicOffset = 0;
   private musicStartedAt = 0;
   private paused = false;
   private disposed = false;
+  private priming = false;
+  private primed = false;
   private effects = new Set<Voice>();
   private lastEffectAt = new Map<SnowBreakoutSoundEffect, number>();
   private readonly abortController = new AbortController();
@@ -46,17 +50,27 @@ export class SnowBreakoutAudio {
   preload() {
     if (this.disposed) return;
     for (const asset of Object.keys(AUDIO_ASSETS) as AudioAsset[]) {
-      if (this.downloads.has(asset)) continue;
+      if (this.downloads.has(asset) || this.buffers.has(asset) ||
+          (this.assetFailures.get(asset) ?? 0) >= 3 ||
+          Date.now() < (this.retryAt.get(asset) ?? 0)) continue;
       this.downloads.set(asset, fetch(AUDIO_ASSETS[asset], { signal: this.abortController.signal })
         .then((response) => {
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           return response.arrayBuffer();
         })
         .catch((error: unknown) => {
+          this.noteAssetFailure(asset);
           if (!this.disposed) console.warn('ゲーム音声の読み込みに失敗しました:', asset, error);
           return null;
         }));
     }
+  }
+
+  private noteAssetFailure(asset: AudioAsset) {
+    this.downloads.delete(asset);
+    const attempts = (this.assetFailures.get(asset) ?? 0) + 1;
+    this.assetFailures.set(asset, attempts);
+    this.retryAt.set(asset, Date.now() + 1_000 * attempts);
   }
 
   // This is called directly in pointer handlers so mobile autoplay restrictions do not delay music.
@@ -74,28 +88,56 @@ export class SnowBreakoutAudio {
       }
     }
     const context = this.context;
+    // One silent frame, started directly from the gesture, primes WebKit without
+    // playing the music before the countdown. A stopped/interrupted context
+    // remains eligible for another gesture-driven resume.
+    if (!this.primed && !this.priming && context.state !== 'closed') {
+      try {
+        const silence = context.createBufferSource();
+        silence.buffer = context.createBuffer(1, 1, context.sampleRate);
+        silence.connect(context.destination);
+        this.priming = true;
+        silence.onended = () => {
+          silence.disconnect();
+          this.priming = false;
+          this.primed = true;
+        };
+        silence.start();
+      } catch {
+        this.priming = false;
+      }
+    }
     if (context.state !== 'running' && context.state !== 'closed') {
       void context.resume().then(() => this.reconcileMusic()).catch(() => {
         // A subsequent user gesture (including touch pointerup) may unlock the context.
       });
     }
+    this.loadAudioAssets(context);
+    this.reconcileMusic();
+  }
+
+  private loadAudioAssets(context: AudioContext) {
     this.preload();
     for (const asset of Object.keys(AUDIO_ASSETS) as AudioAsset[]) {
-      if (this.decoding.has(asset)) continue;
+      if (this.buffers.has(asset) || this.decoding.has(asset)) continue;
+      const download = this.downloads.get(asset);
+      if (!download) continue;
       this.decoding.add(asset);
-      void this.downloads.get(asset)?.then(async (data) => {
+      void download.then(async (data) => {
         if (!data || this.disposed || context.state === 'closed') return;
         try {
           const buffer = await context.decodeAudioData(data);
           if (this.disposed) return;
           this.buffers.set(asset, buffer);
+          this.assetFailures.delete(asset);
+          this.retryAt.delete(asset);
           this.reconcileMusic();
         } catch (error) {
+          this.noteAssetFailure(asset);
           if (!this.disposed) console.warn('ゲーム音声のデコードに失敗しました:', asset, error);
         }
-      });
+      }).finally(() => this.decoding.delete(asset));
     }
-    this.reconcileMusic();
   }
 
   syncMusic(track: SnowBreakoutMusicTrack | null, paused: boolean) {
@@ -110,6 +152,11 @@ export class SnowBreakoutAudio {
       this.stopEffects();
     }
     this.paused = paused;
+    // Recover transient asset failures even when a mouse player has no reason to click again.
+    if (track && !paused && this.context?.state === 'running' &&
+        this.buffers.size < Object.keys(AUDIO_ASSETS).length) {
+      this.loadAudioAssets(this.context);
+    }
     this.reconcileMusic();
   }
 

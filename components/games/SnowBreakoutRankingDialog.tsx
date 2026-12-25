@@ -36,6 +36,9 @@ export function SnowBreakoutRankingDialog({
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [improved, setImproved] = useState(false);
+  const [improvedScore, setImprovedScore] = useState(false);
+  const [coinsConsumed, setCoinsConsumed] = useState<number | null>(null);
+  const [alreadySubmitted, setAlreadySubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [insufficientCoins, setInsufficientCoins] = useState(false);
   const resultMode = RANKING_TABS.find((tab) => tab.modeId === result?.modeId) ?? mode;
@@ -110,7 +113,7 @@ export function SnowBreakoutRankingDialog({
           },
           body: JSON.stringify({ token: result.ticket.token, displayName, replay: result, expectedFree: freeRanking }),
         });
-        const body = await response.json() as { error?: string; code?: string; improvesBest?: boolean };
+        const body = await response.json() as { error?: string; code?: string; improvesBest?: boolean; improvesScore?: boolean; coinsConsumed?: number; alreadySubmitted?: boolean };
         return { response, body };
       };
 
@@ -133,6 +136,9 @@ export function SnowBreakoutRankingDialog({
         throw new Error(body.error || 'ランキングへ登録できませんでした。');
       }
       setImproved(body.improvesBest === true);
+      setImprovedScore(body.improvesScore === true);
+      setCoinsConsumed(typeof body.coinsConsumed === 'number' ? body.coinsConsumed : null);
+      setAlreadySubmitted(body.alreadySubmitted === true);
       setSubmitted(true);
       if (activeMode.modeId === resultMode.modeId) await loadEntries();
       else selectRankingMode(resultMode);
@@ -171,7 +177,7 @@ export function SnowBreakoutRankingDialog({
           </div>
           <p className="game-ranking-cost">
             <Image src="/icons/user/coin.png" alt="コイン" width={24} height={24} className="pixel-image" unoptimized />
-            <span>{freeRanking ? '買い切り購入または青チケットの特典で登録は無料です。' : '登録にコイン3枚を消費します。'}</span>
+            <span>{freeRanking ? '買い切り購入または青チケットの特典で登録は無料です。' : `初回またはベストスコア更新時のみコイン${GAME_RANKING_COIN_COST}枚を消費します。同点・下回った場合は無料です。`}</span>
           </p>
         </> : null}
 
@@ -186,7 +192,14 @@ export function SnowBreakoutRankingDialog({
           <p>アカウント情報を読み込んでいます…</p>
         ) : result && submitted ? (
           <div className="game-ranking-submitted" role="status">
-            <p>{improved ? 'ベストスコアをランキングへ登録しました。' : '記録を送信しました。ベストスコアはそのままです。'}</p>
+            <p>{alreadySubmitted
+              ? 'このプレイ記録はすでに送信済みです。追加のコイン消費はありません。'
+              : improved && !improvedScore
+                ? 'ベストスコアと同点ですが、クリアタイムを更新しました。コインは消費されません。'
+                : !improved
+                  ? '今回のスコアは自己ベスト以下のため、コインは消費されません。'
+                  : 'ベストスコアをランキングへ登録しました。'}</p>
+            {improved && improvedScore && !alreadySubmitted && coinsConsumed !== null ? <p>{coinsConsumed > 0 ? `コイン${coinsConsumed}枚を消費しました。` : 'コインは消費されません。'}</p> : null}
           </div>
         ) : result && profile ? (
           <form className="game-ranking-form" onSubmit={submit}>
@@ -200,10 +213,10 @@ export function SnowBreakoutRankingDialog({
               onChange={(event) => setDisplayName(event.target.value)}
             />
             <p className="game-ranking-balance">現在のコイン：{profile.coins}枚</p>
-            <button type="submit" className="pixel-button" disabled={submitting || (!freeRanking && profile.coins < GAME_RANKING_COIN_COST)}>
-              {submitting ? '検証中…' : freeRanking ? '無料で登録' : 'コイン3枚で登録'}
+            <button type="submit" className="pixel-button" disabled={submitting}>
+              {submitting ? '検証中…' : freeRanking ? '無料で登録' : 'ランキングに送信'}
             </button>
-            {(!freeRanking && profile.coins < GAME_RANKING_COIN_COST) || insufficientCoins ? (
+            {insufficientCoins ? (
               <button type="button" className="pixel-button" onClick={openPurchases}>コイン購入画面を開く</button>
             ) : null}
           </form>

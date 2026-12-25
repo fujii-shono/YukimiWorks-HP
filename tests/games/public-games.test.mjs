@@ -268,7 +268,17 @@ test('ゲーム購入はサーバー側の所有フラグでリトライと登�
   assert.match(retryRouteSource, /hasActiveTicket\(userData, 'blue'\)/);
   assert.match(retryRouteSource, /freeRetry \? 0 : GAME_RETRY_COIN_COST/);
   assert.match(submitRoute, /hasActiveTicket\(userData, 'blue'\)/);
-  assert.match(submitRoute, /freeRanking \? 0 : GAME_RANKING_COIN_COST/);
+  assert.match(submitRoute, /getRankingSubmissionOutcome\(replay, existing, Boolean\(freeRanking\)\)/);
   assert.match(webhook, /session\.amount_total !== 300 \|\| session\.currency !== 'jpy'/);
   assert.match(rules, /!\('snowBreakoutPurchased' in request\.resource\.data\)/);
+});
+
+
+test('ランキング未更新・同点タイム改善と二重送信では無料を明示し、残高不足だけで未更新送信を拒まない', () => {
+  assert.match(rankingDialogSource, /今回のスコアは自己ベスト以下のため、コインは消費されません/);
+  assert.match(rankingDialogSource, /同点ですが、クリアタイムを更新しました。コインは消費されません/);
+  assert.match(rankingDialogSource, /追加のコイン消費はありません/);
+  assert.match(rankingDialogSource, /disabled=\{submitting\}/);
+  assert.match(rankingSubmitSource, /const \{ improvesBest, improvesScore, coinCost \} = getRankingSubmissionOutcome/);
+  assert.match(rankingSubmitSource, /alreadySubmitted: true, coinsConsumed: 0/);
 });

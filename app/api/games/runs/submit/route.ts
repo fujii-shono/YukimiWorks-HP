@@ -7,7 +7,7 @@ import {
   SNOW_BREAKOUT_GAME_ID,
   SNOW_BREAKOUT_NORMAL_MODE_ID,
   getGameRankingMode,
-  GAME_RANKING_COIN_COST,
+  getRankingSubmissionOutcome,
   normalizeRankingDisplayName,
 } from '@/lib/games/rankings';
 import { verifyGameRunTicket } from '@/lib/games/rankingTickets.server';
@@ -58,7 +58,6 @@ export async function POST(request: Request) {
       const coins = userSnapshot.data()?.coins;
       const userData = userSnapshot.data();
       const freeRanking = userData?.snowBreakoutPurchased === true || (userData && hasActiveTicket(userData, 'blue'));
-      const coinCost = freeRanking ? 0 : GAME_RANKING_COIN_COST;
       const shouldUnlockHard = ticket.gameId === SNOW_BREAKOUT_GAME_ID && ticket.modeId === SNOW_BREAKOUT_NORMAL_MODE_ID && !userData?.snowBreakoutHardUnlockedAt;
       if (typeof coins !== 'number') throw new Error('INSUFFICIENT_COINS');
       if (runSnapshot.exists) {
@@ -67,18 +66,19 @@ export async function POST(request: Request) {
           const now = Timestamp.now();
           transaction.update(userRef, { snowBreakoutHardUnlockedAt: now, updatedAt: now });
         }
-        return { improvesBest: false, remainingCoins: coins, alreadySubmitted: true };
+        return { improvesBest: false, improvesScore: false, remainingCoins: coins, alreadySubmitted: true, coinsConsumed: 0 };
       }
+      const existingData = entrySnapshot.data();
+      const existing = existingData ? { score: Number(existingData.score), clearTimeMs: Number(existingData.clearTimeMs) } : null;
+      // Decide both ranking update and charge against the same transactional
+      // snapshot so concurrent submissions cannot charge for an unchanged score.
+      const { improvesBest, improvesScore, coinCost } = getRankingSubmissionOutcome(replay, existing, Boolean(freeRanking));
       if (body.expectedFree === true && coinCost > 0) throw new Error('ENTITLEMENT_EXPIRED');
       if (coins < coinCost) throw new Error('INSUFFICIENT_COINS');
 
-      const existing = entrySnapshot.data();
-      const improvesBest = !existing
-        || replay.score > existing.score
-        || (replay.score === existing.score && replay.clearTimeMs < existing.clearTimeMs);
       const now = Timestamp.now();
-      transaction.update(userRef, {
-        coins: FieldValue.increment(-coinCost), updatedAt: now,
+      if (coinCost > 0 || shouldUnlockHard) transaction.update(userRef, {
+        ...(coinCost > 0 ? { coins: FieldValue.increment(-coinCost) } : {}), updatedAt: now,
         ...(shouldUnlockHard ? { snowBreakoutHardUnlockedAt: now } : {}),
       });
       transaction.create(runRef, {
@@ -87,6 +87,9 @@ export async function POST(request: Request) {
         score: replay.score,
         clearTimeMs: replay.clearTimeMs,
         submittedAt: now,
+        coinsConsumed: coinCost,
+        improvesBest,
+        improvesScore,
       });
       if (improvesBest) {
         transaction.set(entryRef, {
@@ -98,7 +101,7 @@ export async function POST(request: Request) {
           updatedAt: now,
         });
       }
-      return { improvesBest, remainingCoins: coins - coinCost, alreadySubmitted: false };
+      return { improvesBest, improvesScore, remainingCoins: coins - coinCost, alreadySubmitted: false, coinsConsumed: coinCost };
     });
 
     return NextResponse.json({ ok: true, ...result, score: replay.score, clearTimeMs: replay.clearTimeMs });

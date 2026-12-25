@@ -8,6 +8,7 @@ import {
   getGameRankingMode,
   getPersonalGameRankingPosition,
   normalizeRankingDisplayName,
+  getRankingSubmissionOutcome,
   canRequestRankingTicket,
   isRankingTicketUsable,
 } from '../../lib/games/rankings.ts';
@@ -90,4 +91,16 @@ test('チケットが無効・期限切れ・別モードの場合はランキ�
   assert.equal(isRankingTicketUsable({ ...ticket, token: '' }, normal), false);
   assert.equal(isRankingTicketUsable({ ...ticket, expiresAt: Date.now() - 100 }, normal), false);
   assert.equal(isRankingTicketUsable(ticket, GAME_RANKING_MODES.snowBreakoutHard), false);
+});
+
+
+test('ランキングは初回・厳密な高スコアのみ3枚、同点タイム更新は無料、未更新も無料', () => {
+  const old = { score: 2000, clearTimeMs: 120000 };
+  assert.deepEqual(getRankingSubmissionOutcome(old, null, false), { improvesBest: true, improvesScore: true, coinCost: 3 });
+  assert.deepEqual(getRankingSubmissionOutcome({ score: 2001, clearTimeMs: 180000 }, old, false), { improvesBest: true, improvesScore: true, coinCost: 3 });
+  assert.deepEqual(getRankingSubmissionOutcome({ score: 2000, clearTimeMs: 119999 }, old, false), { improvesBest: true, improvesScore: false, coinCost: 0 });
+  assert.deepEqual(getRankingSubmissionOutcome(old, old, false), { improvesBest: false, improvesScore: false, coinCost: 0 });
+  assert.deepEqual(getRankingSubmissionOutcome({ score: 1999, clearTimeMs: 60000 }, old, false), { improvesBest: false, improvesScore: false, coinCost: 0 });
+  assert.deepEqual(getRankingSubmissionOutcome({ score: 2001, clearTimeMs: 180000 }, old, true), { improvesBest: true, improvesScore: true, coinCost: 0 });
+  assert.deepEqual(getRankingSubmissionOutcome(old, null, true), { improvesBest: true, improvesScore: true, coinCost: 0 });
 });

@@ -106,6 +106,19 @@ export function normalizeRankingDisplayName(value: unknown) {
   return normalized;
 }
 
+// Compare within a single mode/rules-version entry. Time still breaks ties,
+// but a faster run with the same score is never charged.
+export function getRankingSubmissionOutcome(
+  replay: { score: number; clearTimeMs: number },
+  existing: { score: number; clearTimeMs: number } | null | undefined,
+  freeRanking: boolean,
+) {
+  const improvesScore = !existing || replay.score > existing.score;
+  const improvesBest = improvesScore || (replay.score === existing?.score && replay.clearTimeMs < existing.clearTimeMs);
+  const coinCost = improvesScore && !freeRanking ? GAME_RANKING_COIN_COST : 0;
+  return { improvesBest, improvesScore, coinCost };
+}
+
 export function getPersonalGameRankingPosition(
   higherScoreCount: number,
   sameScoreClearTimes: number[],

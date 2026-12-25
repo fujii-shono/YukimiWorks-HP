@@ -5711,6 +5711,8 @@ export function SnowBreakoutGame({
   const retryRestoredRef = useRef(false);
   const hardUnlockRecordedRef = useRef(false);
   const hardUnlockErrorRef = useRef(false);
+  const hardUnlockAttemptsRef = useRef(0);
+  const nextHardUnlockAttemptAtRef = useRef(0);
   const retryChargingRef = useRef(false);
   const retryModalModeRef = useRef<'login' | 'coin-purchase' | null>(null);
   const retryStatusRef = useRef<string | null>(null);
@@ -5783,6 +5785,8 @@ export function SnowBreakoutGame({
     stateRef.current = createGameState(logicalWidth, logicalHeight, performance.now());
     hardUnlockRecordedRef.current = false;
     hardUnlockErrorRef.current = false;
+    hardUnlockAttemptsRef.current = 0;
+    nextHardUnlockAttemptAtRef.current = 0;
     stateRef.current.hardMode = hardMode;
     pointerSamplesRef.current = [];
     preparedRunIdRef.current = null;
@@ -6019,15 +6023,23 @@ export function SnowBreakoutGame({
     context.imageSmoothingEnabled = false;
     if (!state.paused) updateGame(state, viewport, gameFrameTime);
     if (state.phase === 'won' && !state.hardMode && !state.debugRun && !hardUnlockRecordedRef.current
-      && authResolved && (!firebaseUser || profileResolved)) {
+      && authResolved && (!firebaseUser || profileResolved) && hardUnlockAttemptsRef.current < 3 && frameTime >= nextHardUnlockAttemptAtRef.current) {
       hardUnlockRecordedRef.current = true;
       if (firebaseUser) {
         if (!profile?.snowBreakoutHardUnlockedAt) {
+          hardUnlockAttemptsRef.current += 1;
           const completedState = state;
           void unlockSnowBreakoutHardMode().then(() => {
-            if (stateRef.current === completedState) completedState.hardModeUnlockedNow = true;
+            if (stateRef.current === completedState) {
+              completedState.hardModeUnlockedNow = true;
+              hardUnlockErrorRef.current = false;
+            }
           }).catch(() => {
-            if (stateRef.current === completedState) hardUnlockErrorRef.current = true;
+            if (stateRef.current === completedState) {
+              hardUnlockErrorRef.current = true;
+              hardUnlockRecordedRef.current = false;
+              nextHardUnlockAttemptAtRef.current = performance.now() + 2_000;
+            }
           });
         }
       } else if (!hasHardModeUnlockCookie(document.cookie)) {

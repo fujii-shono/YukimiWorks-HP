@@ -8,3 +8,12 @@ export function hasHardModeUnlockCookie(cookieHeader: string) {
 export function hasHardModeUnlock(signedIn: boolean, databaseUnlocked: boolean, cookieUnlocked: boolean) {
   return signedIn ? databaseUnlocked : cookieUnlocked;
 }
+
+
+// Called only with the server-owned normal leaderboard entry of the signed-in UID.
+export function hasVerifiedNormalRankingEntry(value: unknown) {
+  if (!value || typeof value !== 'object') return false;
+  const entry = value as { score?: unknown; clearTimeMs?: unknown };
+  return typeof entry.score === 'number' && Number.isInteger(entry.score) && entry.score >= 1000 &&
+    typeof entry.clearTimeMs === 'number' && Number.isInteger(entry.clearTimeMs) && entry.clearTimeMs > 0;
+}

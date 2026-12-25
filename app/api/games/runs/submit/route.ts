@@ -4,6 +4,8 @@ import { getFirebaseAdminServices, requireFirebaseUser } from '@/lib/firebase/ad
 import { hasActiveTicket } from '@/lib/accountPurchaseProducts';
 import {
   getGameRankingKey,
+  SNOW_BREAKOUT_GAME_ID,
+  SNOW_BREAKOUT_NORMAL_MODE_ID,
   getGameRankingMode,
   GAME_RANKING_COIN_COST,
   normalizeRankingDisplayName,
@@ -57,9 +59,14 @@ export async function POST(request: Request) {
       const userData = userSnapshot.data();
       const freeRanking = userData?.snowBreakoutPurchased === true || (userData && hasActiveTicket(userData, 'blue'));
       const coinCost = freeRanking ? 0 : GAME_RANKING_COIN_COST;
+      const shouldUnlockHard = ticket.gameId === SNOW_BREAKOUT_GAME_ID && ticket.modeId === SNOW_BREAKOUT_NORMAL_MODE_ID && !userData?.snowBreakoutHardUnlockedAt;
       if (typeof coins !== 'number') throw new Error('INSUFFICIENT_COINS');
       if (runSnapshot.exists) {
         if (runSnapshot.data()?.uid !== user.uid) throw new Error('RUN_ALREADY_USED');
+        if (shouldUnlockHard && runSnapshot.data()?.rankingKey === rankingKey) {
+          const now = Timestamp.now();
+          transaction.update(userRef, { snowBreakoutHardUnlockedAt: now, updatedAt: now });
+        }
         return { improvesBest: false, remainingCoins: coins, alreadySubmitted: true };
       }
       if (body.expectedFree === true && coinCost > 0) throw new Error('ENTITLEMENT_EXPIRED');
@@ -70,7 +77,10 @@ export async function POST(request: Request) {
         || replay.score > existing.score
         || (replay.score === existing.score && replay.clearTimeMs < existing.clearTimeMs);
       const now = Timestamp.now();
-      transaction.update(userRef, { coins: FieldValue.increment(-coinCost), updatedAt: now });
+      transaction.update(userRef, {
+        coins: FieldValue.increment(-coinCost), updatedAt: now,
+        ...(shouldUnlockHard ? { snowBreakoutHardUnlockedAt: now } : {}),
+      });
       transaction.create(runRef, {
         uid: user.uid,
         rankingKey,

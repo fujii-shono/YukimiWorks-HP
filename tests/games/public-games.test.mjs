@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { browserGames, getBrowserGame, getVisibleBrowserGame, isBrowserGameVisible } from '../../data/browserGames.ts';
 import { getVisibleSiteMapSections, staticSiteMapSections } from '../../data/siteMap.ts';
 import { isCircleTestModeEnabled } from '../../data/themeConfig.ts';
-import { HARD_MODE_UNLOCK_COOKIE, hasHardModeUnlock, hasHardModeUnlockCookie } from '../../lib/games/snowBreakoutUnlock.ts';
+import { HARD_MODE_UNLOCK_COOKIE, hasHardModeUnlock, hasHardModeUnlockCookie, hasVerifiedNormalRankingEntry } from '../../lib/games/snowBreakoutUnlock.ts';
 
 const gameDetailSource = await readFile(new URL('../../app/games/[id]/page.tsx', import.meta.url), 'utf8');
 const gamePlaySource = await readFile(new URL('../../app/games/[id]/play/page.tsx', import.meta.url), 'utf8');
@@ -12,6 +12,8 @@ const hardModeAccessSource = await readFile(new URL('../../components/games/Snow
 const gameRankingButtonSource = await readFile(new URL('../../components/games/GameRankingButton.tsx', import.meta.url), 'utf8');
 const snowBreakoutSource = await readFile(new URL('../../components/games/SnowBreakoutGame.tsx', import.meta.url), 'utf8');
 const rankingDialogSource = await readFile(new URL('../../components/games/SnowBreakoutRankingDialog.tsx', import.meta.url), 'utf8');
+const accessRouteSource = await readFile(new URL('../../app/api/games/hard-mode-access/route.ts', import.meta.url), 'utf8');
+const rankingSubmitSource = await readFile(new URL('../../app/api/games/runs/submit/route.ts', import.meta.url), 'utf8');
 const retryRouteSource = await readFile(new URL('../../app/api/games/retry/route.ts', import.meta.url), 'utf8');
 const accountControlsSource = await readFile(new URL('../../components/auth/AccountControls.tsx', import.meta.url), 'utf8');
 const firebaseAuthProviderSource = await readFile(new URL('../../components/auth/FirebaseAuthProvider.tsx', import.meta.url), 'utf8');
@@ -84,6 +86,27 @@ test('通常クリア後だけハードモードを解放し、未解放の直UR
   assert.match(gamePlaySource, /<SnowBreakoutHardModeGate/);
   assert.match(firebaseAuthProviderSource, /snowBreakoutHardUnlockedAt: serverTimestamp\(\)/);
   assert.match(firestoreRulesSource, /'snowBreakoutHardUnlockedAt'/);
+});
+
+test('過去の通常ランキング登録済みユーザーは本人のサーバー管理記録からハードを解放できる', () => {
+  assert.equal(hasVerifiedNormalRankingEntry(undefined), false);
+  assert.equal(hasVerifiedNormalRankingEntry({ score: 1000, clearTimeMs: 90_000 }), true);
+  assert.equal(hasVerifiedNormalRankingEntry({ score: 999, clearTimeMs: 90_000 }), false);
+  assert.equal(hasVerifiedNormalRankingEntry({ score: 1000, clearTimeMs: 0 }), false);
+  assert.match(accessRouteSource, /requireFirebaseUser\(request\)/);
+  assert.match(accessRouteSource, /GAME_RANKING_MODES\.snowBreakoutNormal/);
+  assert.match(accessRouteSource, /collection\('entries'\)\.doc\(user.uid\)\.get\(\)/);
+  assert.doesNotMatch(accessRouteSource, /transaction\.|\.update\(|\.set\(|\.create\(/);
+  assert.match(hardModeAccessSource, /rankAccess\?\.uid === firebaseUser.uid/);
+  assert.match(hardModeAccessSource, /fetch\('\/api\/games\/hard-mode-access'/);
+});
+
+test('通常ランキング登録と同一トランザクションで解放フラグを保証し、重複送信は追加課金しない', () => {
+  assert.match(rankingSubmitSource, /ticket.gameId === SNOW_BREAKOUT_GAME_ID && ticket.modeId === SNOW_BREAKOUT_NORMAL_MODE_ID && !userData\?\.snowBreakoutHardUnlockedAt/);
+  assert.match(rankingSubmitSource, /transaction.update\(userRef, \{[\s\S]*?coins: FieldValue.increment\(-coinCost\)[\s\S]*?shouldUnlockHard \? \{ snowBreakoutHardUnlockedAt: now \}/);
+  assert.match(rankingSubmitSource, /if \(runSnapshot.exists\)[\s\S]*?transaction.update\(userRef, \{ snowBreakoutHardUnlockedAt: now, updatedAt: now \}\)[\s\S]*?alreadySubmitted: true/);
+  assert.match(snowBreakoutSource, /hardUnlockAttemptsRef.current < 3/);
+  assert.match(snowBreakoutSource, /hardUnlockRecordedRef.current = false;\s*nextHardUnlockAttemptAtRef.current = performance.now\(\) \+ 2_000/);
 });
 
 test('ボス開始は開発環境で明示的に有効化した場合だけ利用できる', () => {

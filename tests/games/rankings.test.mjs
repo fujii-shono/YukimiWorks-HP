@@ -8,6 +8,8 @@ import {
   getGameRankingMode,
   getPersonalGameRankingPosition,
   normalizeRankingDisplayName,
+  canRequestRankingTicket,
+  isRankingTicketUsable,
 } from '../../lib/games/rankings.ts';
 import { verifySubmittedGameReplay } from '../../lib/games/rankingVerification.server.ts';
 import { issueGameRunTicket, verifyGameRunTicket } from '../../lib/games/rankingTickets.server.ts';
@@ -71,4 +73,21 @@ test('デバッグ記録、ボス撃破のない記録、座標範囲外を拒�
   assert.equal(verifySubmittedGameReplay(validReplay({ debugRun: true })), null);
   assert.equal(verifySubmittedGameReplay(validReplay({ score: 11, scoreEvents: validReplay().scoreEvents.slice(0, 2) })), null);
   assert.equal(verifySubmittedGameReplay(validReplay({ pointerSamples: [{ atMs: 100, x: 541, y: 700 }] })), null);
+});
+
+
+test('ランキング用チケットは開始前だけ発行し、プレイ中およびクリア後には発行しない', () => {
+  assert.equal(canRequestRankingTicket('ready', false), true);
+  assert.equal(canRequestRankingTicket('control-select', false), true);
+  for (const phase of ['tutorial-one-character-spawn', 'tutorial-one-countdown', 'road-playing', 'boss-playing', 'won', 'lost']) assert.equal(canRequestRankingTicket(phase, false), false);
+  assert.equal(canRequestRankingTicket('ready', true), false);
+});
+
+test('チケットが無効・期限切れ・別モードの場合はランキング登録を開始できない', () => {
+  const ticket = issueGameRunTicket(normal.gameId, normal.modeId, normal.rulesVersion);
+  assert.equal(isRankingTicketUsable(ticket, normal), true);
+  assert.equal(isRankingTicketUsable(null, normal), false);
+  assert.equal(isRankingTicketUsable({ ...ticket, token: '' }, normal), false);
+  assert.equal(isRankingTicketUsable({ ...ticket, expiresAt: Date.now() - 100 }, normal), false);
+  assert.equal(isRankingTicketUsable(ticket, GAME_RANKING_MODES.snowBreakoutHard), false);
 });

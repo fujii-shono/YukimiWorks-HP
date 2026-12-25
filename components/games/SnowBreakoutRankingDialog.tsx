@@ -258,3 +258,25 @@ export function SnowBreakoutRankingDialog({
     </div>
   );
 }
+
+export function SnowBreakoutRankingUnavailableDialog({ atStart, onRetry, onPlayUnranked, onBack }: {
+  atStart: boolean;
+  onRetry: () => void;
+  onPlayUnranked: () => void;
+  onBack: () => void;
+}) {
+  const titleId = useId();
+  return (
+    <div className="game-ranking-overlay" role="presentation">
+      <section className="game-ranking-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <h2 id={titleId}>ランキング登録ができません</h2>
+        <div className="game-ranking-auth">
+          <p role="alert">{atStart ? 'ランキング対象プレイの準備に失敗しました。再試行するか、ランキングなしで遊ぶことができます。' : 'このプレイのランキング登録に必要な情報が取得できなかったか、有効期限が切れました。登録するには、新しいプレイを開始してください。'}</p>
+          <button type="button" className="pixel-button" autoFocus onClick={onRetry}>{atStart ? '再試行' : '新しくプレイする'}</button>
+          {atStart ? <button type="button" className="pixel-button" onClick={onPlayUnranked}>ランキングなしで遊ぶ</button> : null}
+          <button type="button" className="game-ranking-close pixel-button" onClick={onBack}>ゲーム紹介へ戻る</button>
+        </div>
+      </section>
+    </div>
+  );
+}

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { useFirebaseAuth } from '@/components/auth/FirebaseAuthProvider';
 import { hasActiveTicket } from '@/lib/accountPurchaseProducts';
 import { FixedGameCanvas, type GameCanvasViewport } from '@/components/games/FixedGameCanvas';
-import { SnowBreakoutRankingDialog } from '@/components/games/SnowBreakoutRankingDialog';
+import { SnowBreakoutRankingDialog, SnowBreakoutRankingUnavailableDialog } from '@/components/games/SnowBreakoutRankingDialog';
 import { HARD_MODE_UNLOCK_COOKIE, hasHardModeUnlockCookie } from '@/lib/games/snowBreakoutUnlock';
 import {
   BOSS_MAX_HP,
@@ -150,6 +150,9 @@ import {
 import {
   GAME_RANKING_MODES,
   GAME_RETRY_COIN_COST,
+  canRequestRankingTicket,
+  isRankingTicketUsable,
+  type RankingTicketState,
   type GamePointerSample,
   type GameRunTicket,
   type GameScoreEvent,
@@ -5700,6 +5703,9 @@ export function SnowBreakoutGame({
   const stateRef = useRef<GameState>(createGameState(logicalWidth, logicalHeight));
   const startModeAppliedRef = useRef(false);
   const ticketRef = useRef<GameRunTicket | null>(null);
+  const rankingTicketStateRef = useRef<RankingTicketState>('loading');
+  const rankingTicketRequestIdRef = useRef(0);
+  const completedRankingResultRef = useRef<PendingGameRankingResult | null>(null);
   const pointerSamplesRef = useRef<GamePointerSample[]>([]);
   const preparedRunIdRef = useRef<string | null>(null);
   const retryRestoredRef = useRef(false);
@@ -5710,35 +5716,46 @@ export function SnowBreakoutGame({
   const retryStatusRef = useRef<string | null>(null);
   const [pendingRankingResult, setPendingRankingResult] = useState<PendingGameRankingResult | null>(null);
   const [rankingDialogOpen, setRankingDialogOpen] = useState(false);
+  const [rankingUnavailable, setRankingUnavailable] = useState<'start' | 'clear' | null>(null);
   const [pendingRetry, setPendingRetry] = useState<PendingRetryState | null>(null);
   const rankingMode = hardMode ? GAME_RANKING_MODES.snowBreakoutHard : GAME_RANKING_MODES.snowBreakoutNormal;
 
   const requestRankingTicket = useCallback(async () => {
-    if (startFromBoss) {
-      ticketRef.current = null;
-      return;
-    }
-
+    if (!canRequestRankingTicket(stateRef.current.phase, startFromBoss)) return;
+    const requestId = ++rankingTicketRequestIdRef.current;
+    ticketRef.current = null;
+    rankingTicketStateRef.current = 'loading';
+    const mode = { gameId: rankingMode.gameId, modeId: rankingMode.modeId, rulesVersion: rankingMode.rulesVersion };
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 10_000);
     try {
       const response = await fetch('/api/games/runs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          gameId: rankingMode.gameId,
-          modeId: rankingMode.modeId,
-          rulesVersion: rankingMode.rulesVersion,
-        }),
+        body: JSON.stringify(mode),
+        signal: controller.signal,
       });
       const body = await response.json() as { ticket?: GameRunTicket };
-      ticketRef.current = response.ok && body.ticket ? body.ticket : null;
+      // A late response from another play or after the start must never turn an
+      // unranked play into a ranked one.
+      if (requestId !== rankingTicketRequestIdRef.current || !canRequestRankingTicket(stateRef.current.phase, startFromBoss)) return;
+      if (!response.ok || !isRankingTicketUsable(body.ticket, mode)) throw new Error('RANKING_TICKET_UNAVAILABLE');
+      ticketRef.current = body.ticket;
+      rankingTicketStateRef.current = 'ready';
     } catch {
-      ticketRef.current = null;
+      if (requestId === rankingTicketRequestIdRef.current && canRequestRankingTicket(stateRef.current.phase, startFromBoss)) {
+        ticketRef.current = null;
+        rankingTicketStateRef.current = 'failed';
+      }
+    } finally {
+      window.clearTimeout(timeout);
     }
   }, [rankingMode.gameId, rankingMode.modeId, rankingMode.rulesVersion, startFromBoss]);
 
   const saveCompletedRankingResult = useCallback((state: GameState) => {
     const ticket = ticketRef.current;
-    if (!ticket || state.debugRun || preparedRunIdRef.current === ticket.runId) return null;
+    if (!isRankingTicketUsable(ticket, rankingMode) || state.debugRun || state.phase !== 'won') return null;
+    if (preparedRunIdRef.current === ticket.runId) return completedRankingResultRef.current;
     preparedRunIdRef.current = ticket.runId;
     const result: PendingGameRankingResult = {
       ticket,
@@ -5757,9 +5774,10 @@ export function SnowBreakoutGame({
     } catch {
       // 一時保存できない場合も、現在のタブでは登録を続行できる。
     }
+    completedRankingResultRef.current = result;
     setPendingRankingResult(result);
     return result;
-  }, [rankingMode.gameId, rankingMode.modeId, rankingMode.rulesVersion]);
+  }, [rankingMode]);
 
   const resetToInitialState = useCallback(() => {
     stateRef.current = createGameState(logicalWidth, logicalHeight, performance.now());
@@ -5768,6 +5786,9 @@ export function SnowBreakoutGame({
     stateRef.current.hardMode = hardMode;
     pointerSamplesRef.current = [];
     preparedRunIdRef.current = null;
+    completedRankingResultRef.current = null;
+    ticketRef.current = null;
+    setRankingUnavailable(null);
     setPendingRankingResult(null);
     setPendingRetry(null);
     setRankingDialogOpen(false);
@@ -5789,6 +5810,7 @@ export function SnowBreakoutGame({
     } catch {
       // 保存を利用できない環境でも画面遷移は続ける。
     }
+    setRankingUnavailable(null);
     setPendingRankingResult(null);
     setRankingDialogOpen(false);
     router.replace('/games/snow-breakout');
@@ -5867,6 +5889,7 @@ export function SnowBreakoutGame({
       retry.gameState.lastTouchY = null;
       stateRef.current = retry.gameState;
       ticketRef.current = retry.ticket;
+      rankingTicketStateRef.current = isRankingTicketUsable(retry.ticket, rankingMode) ? 'ready' : 'unranked';
       pointerSamplesRef.current = retry.pointerSamples;
       retryRestoredRef.current = true;
       retryStatusRef.current = '購入したコインを確認しています…';
@@ -5875,13 +5898,15 @@ export function SnowBreakoutGame({
     }
     const stored = readPendingRankingResult();
     if (stored && stored.modeId === rankingMode.modeId) {
+      completedRankingResultRef.current = stored;
+      ticketRef.current = stored.ticket;
       setPendingRankingResult(stored);
       setRankingDialogOpen(true);
       preparedRunIdRef.current = stored.ticket.runId;
       return;
     }
     void requestRankingTicket();
-  }, [hardMode, rankingMode.modeId, requestRankingTicket, startFromBoss]);
+  }, [hardMode, rankingMode, requestRankingTicket, startFromBoss]);
 
   useEffect(() => {
     if (!pendingRetry || retryChargingRef.current) return;
@@ -6038,6 +6063,20 @@ export function SnowBreakoutGame({
       firebaseUser && profile ? profile.coins : null,
       profile?.snowBreakoutPurchased === true || (profile !== null && hasActiveTicket(profile, 'blue')),
     );
+    if (!startFromBoss && (state.phase === 'ready' || state.phase === 'control-select')) {
+      const ticketState = rankingTicketStateRef.current;
+      const statusText = ticketState === 'loading' ? 'ランキングの準備中…' :
+        ticketState === 'failed' ? 'ランキングの準備に失敗しました' :
+        ticketState === 'unranked' ? 'ランキング対象外のプレイです' : null;
+      if (statusText) {
+        context.save();
+        context.fillStyle = ticketState === 'failed' ? '#ff9da8' : '#ffffff';
+        context.font = `18px ${viewport.fontFamily}`;
+        context.textAlign = 'center';
+        context.fillText(statusText, viewport.width / 2, 600);
+        context.restore();
+      }
+    }
     if (state.phase === 'won' && hardUnlockErrorRef.current) {
       context.fillStyle = '#ff9da8';
       context.font = `18px ${viewport.fontFamily}`;
@@ -6046,10 +6085,10 @@ export function SnowBreakoutGame({
     }
     drawDialogue(context, state, viewport, visualFrameTime);
     drawPauseOverlay(context, state, viewport);
-    if (state.phase === 'won' && !state.debugRun && preparedRunIdRef.current !== ticketRef.current?.runId) {
+    if (state.phase === 'won' && !state.debugRun && isRankingTicketUsable(ticketRef.current, rankingMode) && preparedRunIdRef.current !== ticketRef.current.runId) {
       window.setTimeout(() => saveCompletedRankingResult(state), 0);
     }
-  }, [authResolved, firebaseUser, profile, profileResolved, saveCompletedRankingResult, unlockSnowBreakoutHardMode]);
+  }, [authResolved, firebaseUser, profile, profileResolved, rankingMode, saveCompletedRankingResult, startFromBoss, unlockSnowBreakoutHardMode]);
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
@@ -6062,6 +6101,14 @@ export function SnowBreakoutGame({
       const choseTop = pointIsInsideRect(point, CONTROL_CHOICE_TOP_RECT);
       const choseBottom = pointIsInsideRect(point, CONTROL_CHOICE_BOTTOM_RECT);
       if (!choseTop && !choseBottom) return;
+      if (!startFromBoss && rankingTicketStateRef.current !== 'unranked' && !isRankingTicketUsable(ticketRef.current, rankingMode)) {
+        event.preventDefault();
+        if (rankingTicketStateRef.current !== 'loading') {
+          rankingTicketStateRef.current = 'failed';
+          setRankingUnavailable('start');
+        }
+        return;
+      }
       state.controlMethod = getSnowBreakoutControlMethod(state.controlSelectionDevice, choseTop ? 'top' : 'bottom');
       state.mouseTargetX = null;
       state.mouseTargetY = null;
@@ -6083,8 +6130,9 @@ export function SnowBreakoutGame({
         return;
       }
       if (pointIsInsideRect(point, RANKING_BUTTON_RECT)) {
-        const result = pendingRankingResult || saveCompletedRankingResult(state);
+        const result = saveCompletedRankingResult(state);
         if (result) setRankingDialogOpen(true);
+        else setRankingUnavailable('clear');
         event.preventDefault();
         return;
       }
@@ -6180,7 +6228,7 @@ export function SnowBreakoutGame({
     }
     event.currentTarget.setPointerCapture(event.pointerId);
     event.preventDefault();
-  }, [logicalHeight, logicalWidth, pendingRankingResult, preparePaidRetry, recordPointerSample, resetToInitialState, returnToGameDetail, saveCompletedRankingResult]);
+  }, [logicalHeight, logicalWidth, preparePaidRetry, rankingMode, recordPointerSample, resetToInitialState, returnToGameDetail, saveCompletedRankingResult, startFromBoss]);
 
   const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     const state = stateRef.current;
@@ -6278,6 +6326,23 @@ export function SnowBreakoutGame({
           continuous
         />
       </div>
+      {rankingUnavailable ? (
+        <SnowBreakoutRankingUnavailableDialog
+          atStart={rankingUnavailable === 'start'}
+          onRetry={() => {
+            setRankingUnavailable(null);
+            if (rankingUnavailable === 'clear') resetToInitialState();
+            else void requestRankingTicket();
+          }}
+          onPlayUnranked={() => {
+            rankingTicketRequestIdRef.current += 1;
+            ticketRef.current = null;
+            rankingTicketStateRef.current = 'unranked';
+            setRankingUnavailable(null);
+          }}
+          onBack={returnToGameDetail}
+        />
+      ) : null}
       {rankingDialogOpen ? (
         <SnowBreakoutRankingDialog
           result={pendingRankingResult}

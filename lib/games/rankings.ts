@@ -43,6 +43,19 @@ export type GameRunTicket = {
   expiresAt: number;
 };
 
+export type RankingTicketState = 'loading' | 'ready' | 'failed' | 'unranked';
+
+export function isRankingTicketUsable(ticket: GameRunTicket | null | undefined, mode: Pick<GameRankingMode, 'gameId' | 'modeId' | 'rulesVersion'>, now = Date.now()): ticket is GameRunTicket {
+  return !!ticket && typeof ticket.token === 'string' && ticket.token.length > 0 &&
+    typeof ticket.runId === 'string' && ticket.runId.length > 0 &&
+    ticket.gameId === mode.gameId && ticket.modeId === mode.modeId && ticket.rulesVersion === mode.rulesVersion &&
+    Number.isFinite(ticket.issuedAt) && Number.isFinite(ticket.expiresAt) && ticket.expiresAt > now;
+}
+
+export function canRequestRankingTicket(phase: string, debugRun: boolean) {
+  return !debugRun && (phase === 'ready' || phase === 'control-select');
+}
+
 export type GameScoreEvent = {
   atMs: number;
   value: 1 | 10 | 20 | 1000;

@@ -58,8 +58,33 @@ export const staticSiteMapSections: SiteMapSection[] = [
 
 export function getVisibleSiteMapSections(now = new Date(), circleTestMode?: boolean): SiteMapSection[] {
   const visibleGamePaths = new Set(getVisibleBrowserGames(now, circleTestMode).map((game) => `/games/${game.id}`));
-  return staticSiteMapSections.map((section) => ({
+  return [...staticSiteMapSections.map((section) => ({
     ...section,
     links: section.links.filter((link) => !link.href.startsWith('/games/') || visibleGamePaths.has(link.href)),
-  }));
+  })), circleSiteInfoSection];
+}
+
+const circleSiteInfoSection: SiteMapSection = {
+  title: 'サークルのサイト情報',
+  links: [
+    { href: '/circle/sitemap', label: 'サイトマップ' },
+    { href: '/circle/content-policy', label: 'コンテンツ利用方針' },
+    { href: '/circle/privacy-policy', label: 'プライバシーポリシー' },
+    { href: '/circle/terms', label: '利用規約' },
+  ],
+};
+
+export function getCorporateSiteMapSections(): SiteMapSection[] {
+  return staticSiteMapSections.filter((section) => section.title !== 'サークル「溶けたアイス」');
+}
+
+export function getCircleSiteMapSections(now = new Date(), circleTestMode?: boolean): SiteMapSection[] {
+  const visibleGames = getVisibleBrowserGames(now, circleTestMode);
+  const main = staticSiteMapSections.find((section) => section.title === 'サークル「溶けたアイス」');
+  const links = main?.links.filter((link) => !link.href.startsWith('/games/')) ?? [];
+  return [
+    { title: 'サークルページ', links },
+    { title: 'ブラウザゲーム', links: visibleGames.map((game) => ({ href: `/games/${game.id}`, label: game.title })) },
+    circleSiteInfoSection,
+  ].filter((section) => section.links.length > 0);
 }

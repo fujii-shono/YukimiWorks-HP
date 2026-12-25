@@ -4,7 +4,7 @@ import { CorporateLayout } from '@/components/corporate/CorporateLayout';
 
 export const metadata: Metadata = {
   title: 'コンテンツ利用方針 | YukimiWorks',
-  description: 'YukimiWorksが公開する文章、画像、技術ノートの引用、転載、自動取得、AI学習利用に関する方針です。',
+  description: 'YukimiWorksの企業サイトが公開する事業・製品情報、文章、画像、技術ノート等の引用、転載、自動取得、AI学習利用に関する方針です。',
   alternates: { canonical: '/content-policy' },
 };
 
@@ -13,7 +13,7 @@ export default function ContentPolicyPage() {
     <CorporateLayout>
       <div className="corporate-page-hero corporate-container">
         <h1>コンテンツ利用方針</h1>
-        <span>YukimiWorksが公開する文章、画像、技術ノートなどの取り扱いを定めます。</span>
+        <span>YukimiWorksの企業サイトが公開する事業・製品情報、文章、画像、技術ノートなどの取り扱いを定めます。</span>
       </div>
       <article className="corporate-policy corporate-container">
         <section>
@@ -26,12 +26,9 @@ export default function ContentPolicyPage() {
         </section>
         <section>
           <h2>AIモデルの学習</h2>
-          <p>公開コンテンツを、生成AIその他の機械学習モデルの学習、追加学習、評価用データセットとして利用することは、別途の書面による許可がない限り許諾しません。<code>robots.txt</code>にも、識別可能な学習目的クローラへの意思を表示します。</p>
+          <p>公開コンテンツを、生成AIその他の機械学習モデルの学習、追加学習、評価用データセットとして利用することは、別途の書面による許可がない限り許諾しません。識別可能な学習目的のクローラーにも、この利用方針を示しています。</p>
         </section>
-        <section>
-          <h2>技術的な限界</h2>
-          <p><code>robots.txt</code>は対応するクローラへのルールであり、アクセス制御や認証の代わりにはなりません。強い保護が必要な本文は公開HTMLに含めず、認証と利用権限の確認後にサーバーから配信する必要があります。</p>
-        </section>
+
         <section>
           <h2>利用許諾のご相談</h2>
           <p>転載、データ提供、AI学習を含む二次利用を希望する場合は、利用範囲と目的を添えて<Link href="/contact/inquiry">お問い合わせ</Link>ください。</p>

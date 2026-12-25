@@ -39,7 +39,7 @@ export function SiteFrame({
             </main>
           </div>
         )}
-        <Footer />
+        <Footer showCircleLegalLinks={homeHref === '/circle'} />
       </div>
       <DebugSpriteHost />
       <ThemeDebugPanel />

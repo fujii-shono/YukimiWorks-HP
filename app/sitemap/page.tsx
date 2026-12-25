@@ -2,13 +2,13 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CorporateLayout } from '@/components/corporate/CorporateLayout';
 import { corporateProducts } from '@/data/corporateProducts';
-import { getVisibleSiteMapSections, type SiteMapLink } from '@/data/siteMap';
-import { getAllGoods, getAllNewsItems, getAllTechNotes, getAllWorks } from '@/lib/firebase/content.server';
+import { getCorporateSiteMapSections, type SiteMapLink } from '@/data/siteMap';
+import { getAllTechNotes } from '@/lib/firebase/content.server';
 import { absoluteSiteUrl } from '@/lib/siteDiscovery';
 
 export const metadata: Metadata = {
   title: 'サイトマップ | YukimiWorks',
-  description: 'YukimiWorksの企業サイト、技術ノート、サークル活動の公開ページ一覧です。',
+  description: 'YukimiWorksの企業サイト、事業、製品、技術ノートの公開ページ一覧です。',
   alternates: { canonical: '/sitemap' },
 };
 
@@ -27,12 +27,7 @@ function LinkList({ links }: { links: SiteMapLink[] }) {
 }
 
 export default async function SiteMapPage() {
-  const [techNotes, newsItems, works, goods] = await Promise.all([
-    getAllTechNotes(),
-    getAllNewsItems(),
-    getAllWorks(),
-    getAllGoods(),
-  ]);
+  const techNotes = await getAllTechNotes();
   const dynamicSections = [
     {
       title: '自社プロダクト',
@@ -42,20 +37,8 @@ export default async function SiteMapPage() {
       title: '技術ノート',
       links: techNotes.filter((item) => !item.noIndex).map((item) => ({ href: `/tech-notes/${item.id}`, label: item.title })),
     },
-    {
-      title: 'ニュース',
-      links: newsItems.filter((item) => !item.noIndex).map((item) => ({ href: item.href ?? `/news/${item.id}`, label: item.title })),
-    },
-    {
-      title: '作品',
-      links: works.filter((item) => !item.noIndex).map((item) => ({ href: `/works/${item.id}`, label: item.title })),
-    },
-    {
-      title: 'グッズ',
-      links: goods.filter((item) => !item.noIndex).map((item) => ({ href: `/goods/${item.id}`, label: item.title })),
-    },
   ].filter((section) => section.links.length > 0);
-  const allSections = [...getVisibleSiteMapSections(), ...dynamicSections];
+  const allSections = [...getCorporateSiteMapSections(), ...dynamicSections];
   const allLinks = allSections.flatMap((section) => section.links);
   const jsonLd = JSON.stringify({
     '@context': 'https://schema.org',
@@ -74,7 +57,7 @@ export default async function SiteMapPage() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />
       <div className="corporate-page-hero corporate-container">
         <h1>サイトマップ</h1>
-        <span>YukimiWorksの公開ページを分類して案内します。</span>
+        <span>YukimiWorksの事業・製品・企業活動に関する公開ページを分類して案内します。</span>
       </div>
       <section className="corporate-section" aria-label="公開ページ一覧">
         <div className="corporate-container corporate-sitemap-grid">

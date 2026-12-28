@@ -1456,6 +1456,13 @@
   line-height: 1.7;
 }
 
+.corporate-product-availability {
+  margin: 16px 0 0;
+  color: var(--corporate-muted);
+  font-size: 0.95rem;
+  line-height: 1.7;
+}
+
 .corporate-product-hero-image,
 .corporate-product-additional-media,
 .corporate-product-body img,

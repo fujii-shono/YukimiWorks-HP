@@ -14,9 +14,26 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const { id } = await params;
   const product = corporateProducts.find((item) => item.id === id);
   if (!product) return {};
+  const title = `${product.title} | YukimiWorks`;
+  const description = product.summary;
   return {
-    title: `${product.title} | YukimiWorks`,
-    description: product.summary,
+    title,
+    description,
+    ...(product.useThumbnailAsSocialImage && product.thumbnail ? {
+      alternates: { canonical: `/products/${product.id}`, types: { 'text/markdown': '/llms.txt' } },
+      openGraph: {
+        title,
+        description,
+        url: `/products/${product.id}`,
+        images: [{
+          url: product.thumbnail,
+          width: product.thumbnailWidth ?? 1306,
+          height: product.thumbnailHeight ?? 740,
+          alt: product.thumbnailAlt ?? `${product.title}の画面`,
+        }],
+      },
+      twitter: { card: 'summary_large_image', title, description, images: [product.thumbnail] },
+    } : {}),
   };
 }
 
@@ -33,7 +50,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
           {product.thumbnail ? (
             <Image
               src={product.thumbnail}
-              alt={`${product.title}の画面`}
+              alt={product.thumbnailAlt ?? `${product.title}の画面`}
               width={product.thumbnailWidth ?? 1306}
               height={product.thumbnailHeight ?? 740}
               className="corporate-product-hero-image"
@@ -43,6 +60,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
           <header>
             <h1>{product.title}</h1>
             <p className="corporate-product-catchphrase">{product.summary}</p>
+            {product.availabilityNote ? <p className="corporate-product-availability">{product.availabilityNote}</p> : null}
             {product.primaryCta ? (
               <div className="corporate-product-primary-cta">
                 <Link href={product.primaryCta.href} className="corporate-button">{product.primaryCta.label}</Link>

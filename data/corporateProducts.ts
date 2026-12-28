@@ -9,9 +9,12 @@ export type CorporateProduct = {
   capabilities: string[];
   supportedSocialNetworks?: string[];
   socialNetworkNote?: string;
+  availabilityNote?: string;
   primaryCta?: { label: string; href: string };
   introVideo?: { src: string; poster: string; label: string };
   thumbnail?: string;
+  thumbnailAlt?: string;
+  useThumbnailAsSocialImage?: boolean;
   thumbnailWidth?: number;
   thumbnailHeight?: number;
 };
@@ -57,6 +60,34 @@ export const corporateProducts: CorporateProduct[] = [
       '注文に入力されたサイズや数量などから、商品仕様書と発注書を生成します。製作所は、注文条件と入稿データをそろえた状態で確認できます。',
     ],
     thumbnail: '/products/mega-factory-og.webp',
+    thumbnailWidth: 1200,
+    thumbnailHeight: 630,
+  },
+  {
+    id: 'noats',
+    title: 'Noats（ノーツ）',
+    category: 'webサービス',
+    summary: 'ひとことから、つながる。フォロワー数やバズにとらわれず、同じ趣味や気持ちの人と出会えるサービス。',
+    challengeHeading: 'Noatsとは',
+    capabilitiesHeading: '特徴',
+    challenge:
+      'SNSでは、周囲の反応やフォロワー数が気になり、好きなことを自由に発信しづらいことがあります。Noatsは、投稿した言葉をきっかけに、内容や気持ちの近い人と出会える仕組みを研究・開発したサービスです。',
+    capabilities: [
+      '投稿した言葉から内容や気持ちの近いポストを探索',
+      'フォロー機能や一般的なタイムラインに依存しない仕組み',
+      '匿名での投稿も可能',
+      '自分の興味に合ったポストをおすすめ',
+    ],
+    availabilityNote: '現在、無料の先行体験版を公開中。',
+    primaryCta: { label: 'Noatsを使う', href: 'https://noats.jp' },
+    introVideo: {
+      src: '/products/noats-intro.mp4',
+      poster: '/products/noats-intro-poster.webp',
+      label: 'Noatsの探索体験 紹介動画',
+    },
+    thumbnail: '/products/noats-ogp.png',
+    thumbnailAlt: 'Noatsのロゴと「ひとことから、つながる。」',
+    useThumbnailAsSocialImage: true,
     thumbnailWidth: 1200,
     thumbnailHeight: 630,
   },

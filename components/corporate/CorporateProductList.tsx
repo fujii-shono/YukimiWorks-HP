@@ -25,7 +25,7 @@ export function CorporateProductList({ layout = 'carousel' }: CorporateProductLi
             {product.thumbnail ? (
               <Image
                 src={product.thumbnail}
-                alt={`${product.title}の画面`}
+                alt={product.thumbnailAlt ?? `${product.title}の画面`}
                 width={product.thumbnailWidth ?? 1306}
                 height={product.thumbnailHeight ?? 740}
                 className="corporate-home-product-thumbnail-image"

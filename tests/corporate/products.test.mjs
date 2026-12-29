@@ -9,8 +9,8 @@ const getProduct = id => corporateProducts.find(product => product.id === id);
 const source = path => readFile(new URL('../../' + path, import.meta.url), 'utf8');
 const asset = path => new URL('../../public' + path, import.meta.url);
 
-test('company products retain PORTLINK and MEGA in their original ordering and add Noats third', () => {
-  assert.deepEqual(corporateProducts.map(product => product.id), ['fanport', 'mega-factory', 'noats']);
+test('company products show Noats first and retain PORTLINK before MEGA', () => {
+  assert.deepEqual(corporateProducts.map(product => product.id), ['noats', 'fanport', 'mega-factory']);
   assert.equal(new Set(corporateProducts.map(product => product.id)).size, corporateProducts.length);
   assert.equal(getProduct('fanport').title, '同時SNS投稿ツール PORTLINK');
   assert.equal(getProduct('fanport').primaryCta.href, 'https://rikuari.com/portlink');
